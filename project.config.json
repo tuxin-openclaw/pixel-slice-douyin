@@ -1,0 +1,17 @@
+{
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "postcss": false,
+    "minified": false,
+    "newFeature": true
+  },
+  "appid": "touristappid",
+  "projectname": "pixel-slice-douyin",
+  "condition": {
+    "game": {
+      "current": -1,
+      "list": []
+    }
+  }
+}
