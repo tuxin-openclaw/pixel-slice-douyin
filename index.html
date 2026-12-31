@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>切豆解压 · 抖音小游戏</title>
+  <!-- Preload Level 1 immediately at t=0ms before JS executes -->
+  <link rel="preload" as="image" href="assets/levels/level_1.jpg?v=4" fetchpriority="high" />
   <style>
     * {
       box-sizing: border-box;
@@ -33,14 +35,14 @@
 <body>
   <canvas id="game-canvas"></canvas>
 
-  <script src="src/platform.js?v=3"></script>
-  <script src="src/audio.js?v=3"></script>
-  <script src="src/levels.js?v=3"></script>
-  <script src="src/integralImage.js?v=3"></script>
-  <script src="src/slicerEngine.js?v=3"></script>
-  <script src="src/renderer.js?v=3"></script>
-  <script src="src/ui.js?v=3"></script>
-  <script src="src/main.js?v=3"></script>
+  <script src="src/platform.js?v=4"></script>
+  <script src="src/audio.js?v=4"></script>
+  <script src="src/levels.js?v=4"></script>
+  <script src="src/integralImage.js?v=4"></script>
+  <script src="src/slicerEngine.js?v=4"></script>
+  <script src="src/renderer.js?v=4"></script>
+  <script src="src/ui.js?v=4"></script>
+  <script src="src/main.js?v=4"></script>
   <script>
     window.PixelSlice.Main.start();
   </script>

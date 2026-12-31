@@ -665,8 +665,45 @@
       ctx.drawImage(woodBgCanvas, 0, 0, w, h);
 
       if (!integral) {
-        // Loading placeholder slab
-        drawGlossyTile(ctx, slabRect.x, slabRect.y, slabRect.w, slabRect.h, { r: 120, g: 120, b: 124 }, 'high', 1);
+        // Sleek shimmering loading slab (prevents blind swiping while network fetches)
+        drawGlossyTile(ctx, slabRect.x, slabRect.y, slabRect.w, slabRect.h, { r: 124, g: 120, b: 116 }, 'high', 1);
+        ctx.save();
+        var loadRad = clamp(Math.min(slabRect.w, slabRect.h) * 0.16, 12, 28);
+        roundRectPath(ctx, slabRect.x, slabRect.y, slabRect.w, slabRect.h, loadRad);
+        ctx.clip();
+        var sweep = ((now % 1100) / 1100);
+        var sx0 = slabRect.x - slabRect.w * 0.6 + sweep * slabRect.w * 2.2;
+        var sh = ctx.createLinearGradient(sx0 - 70, slabRect.y, sx0 + 70, slabRect.y + slabRect.h * 0.5);
+        sh.addColorStop(0, 'rgba(255,255,255,0)');
+        sh.addColorStop(0.5, 'rgba(255,255,255,0.22)');
+        sh.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = sh;
+        ctx.fillRect(slabRect.x, slabRect.y, slabRect.w, slabRect.h);
+        ctx.restore();
+
+        // Crisp centered loading spinner + caption
+        ctx.save();
+        var lcx = slabRect.x + slabRect.w * 0.5;
+        var lcy = slabRect.y + slabRect.h * 0.5;
+        var ang = (now * 0.0055) % (Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255,255,255,0.26)';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(lcx, lcy - 18, 16, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(lcx, lcy - 18, 16, ang, ang + Math.PI * 1.15);
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(255,255,255,0.92)';
+        ctx.font = '700 14px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('关卡加载中...', lcx, lcy + 18);
+        ctx.restore();
         return;
       }
 

@@ -115,9 +115,12 @@
     var hdToggleLocked = false;
     var hdRevealAlpha = 0;
     var isRecording = false;
+    var loadToken = 0; // Prevents stale async loads from overwriting newer level selections
 
-    // Precomputed thumbnails (crisp + 6x8 mystery mosaic) for level gallery
-    var thumbnails = {};
+    // In-memory caches so switching levels or replaying is 0ms instant!
+    var integralCache = {}; // levelId -> IntegralImage
+    var thumbnails = {}; // levelId -> { crisp, mosaic }
+    var preloadStarted = false;
 
     function saveProgress() {
       Platform.storageSet(STORAGE_KEY, save);
@@ -183,14 +186,41 @@
       return { crisp: crisp, mosaic: mosaic };
     }
 
-    function preloadAllThumbnails() {
-      Levels.LEVELS.forEach(function (lvl) {
+    // Strictly sequential background preloader that ONLY starts AFTER Level 1 has finished loading!
+    // Guarantees 100% bandwidth for the active level and 0ms instant switch to Level 2..6!
+    function startSequentialPreload(startFromIdx) {
+      if (preloadStarted) return;
+      preloadStarted = true;
+      var queue = [];
+      for (var i = 0; i < Levels.LEVELS.length; i++) {
+        var idx = (startFromIdx + i) % Levels.LEVELS.length;
+        queue.push(Levels.LEVELS[idx]);
+      }
+
+      function next() {
+        if (queue.length === 0) return;
+        var lvl = queue.shift();
+        if (integralCache[lvl.id] && thumbnails[lvl.id]) {
+          next();
+          return;
+        }
         Platform.loadImage(lvl.src)
           .then(function (img) {
-            thumbnails[lvl.id] = buildThumbnailPair(img);
+            if (!thumbnails[lvl.id]) {
+              thumbnails[lvl.id] = buildThumbnailPair(img);
+            }
+            if (!integralCache[lvl.id]) {
+              integralCache[lvl.id] = IntegralImage.createFromImage(img, 384, 480);
+            }
           })
-          .catch(function () {});
-      });
+          .catch(function () {})
+          .then(function () {
+            // Yield briefly to keep animation frames buttery smooth
+            setTimeout(next, 80);
+          });
+      }
+
+      setTimeout(next, 120);
     }
 
     function loadLevelByIndex(idx) {
@@ -198,41 +228,60 @@
       currentLevelIndex = idx;
       isCustom = false;
       var lvl = Levels.LEVELS[idx];
+      var myToken = ++loadToken;
       isPeekingHD = false;
       hdToggleLocked = false;
       hdRevealAlpha = 0;
+      stopRapidHold();
       renderer.clearEffects();
       renderer.invalidateCache();
       engine.reset(lvl.targetLevel);
-      currentIntegral = null;
 
+      // Instant 0ms load if already preloaded in memory!
+      if (integralCache[lvl.id]) {
+        currentIntegral = integralCache[lvl.id];
+        renderer.invalidateCache();
+        startSequentialPreload(idx + 1);
+        return;
+      }
+
+      currentIntegral = null;
       Platform.loadImage(lvl.src)
         .then(function (img) {
-          currentIntegral = IntegralImage.createFromImage(img, 512, 640);
+          var integral = IntegralImage.createFromImage(img, 384, 480);
+          integralCache[lvl.id] = integral;
           if (!thumbnails[lvl.id]) {
             thumbnails[lvl.id] = buildThumbnailPair(img);
           }
+          if (myToken !== loadToken) return;
+          currentIntegral = integral;
           renderer.invalidateCache();
+          // Start silent sequential preloading of remaining levels now that active level is ready!
+          startSequentialPreload(idx + 1);
         })
         .catch(function () {
-          ui.showToast('关卡图片加载失败，请重试');
+          if (myToken !== loadToken) return;
+          ui.showToast('图片加载失败，点右上角↺重试');
         });
     }
 
     function loadCustomPhoto() {
       Platform.chooseImage()
         .then(function (res) {
+          var myToken = ++loadToken;
           return Platform.loadImage(res.src).then(function (img) {
+            if (myToken !== loadToken) return;
             isCustom = true;
             customName = res.name || '我的照片';
             activeModal = null;
             isPeekingHD = false;
             hdToggleLocked = false;
             hdRevealAlpha = 0;
+            stopRapidHold();
             renderer.clearEffects();
             renderer.invalidateCache();
             engine.reset(7); // Ultra-sharp 128x128 for user photos!
-            currentIntegral = IntegralImage.createFromImage(img, 512, 640);
+            currentIntegral = IntegralImage.createFromImage(img, 384, 480);
             ui.showToast('照片已就绪，开始切出高清大图！');
           });
         })
@@ -334,6 +383,8 @@
           renderer.invalidateCache();
           engine.reset(engine.state.maxLevel);
           ui.showToast('已重置为整块色块', 1100);
+        } else if (!isCustom) {
+          loadLevelByIndex(currentLevelIndex);
         }
       } else if (id === 'toggle_record') {
         Platform.toggleRecording();
@@ -409,6 +460,10 @@
         if (hit) {
           if (hit.id === 'hold_rapid') {
             pointerMode = 'rapid_btn';
+            if (!currentIntegral) {
+              ui.showToast('图片马上就绪，稍等一下～', 1000);
+              return;
+            }
             if (!engine.state.completed) {
               isHoldingRapid = true;
               nextRapidAt = lastUserActionAt;
@@ -448,7 +503,7 @@
         swipeTrail.push({ x: x, y: y, t: now });
         if (swipeTrail.length > 18) swipeTrail.shift();
 
-        if (engine.state.completed) return;
+        if (!currentIntegral || engine.state.completed) return;
 
         var dx = x - lastSliceDragX;
         var dy = y - lastSliceDragY;
@@ -484,7 +539,7 @@
           var totalMove = Math.hypot(x - downX, y - downY);
           // Quick tap on slab performs one crisp cut along suggested axis
           if (!isHoldingRapid && swipeTriggeredCount === 0 && totalMove < 18 && now - downAt < 250) {
-            if (!engine.state.completed && isInsideSlabArea(x, y)) {
+            if (currentIntegral && !engine.state.completed && isInsideSlabArea(x, y)) {
               var axis = engine.getSuggestedAxis() || 'h';
               var normPos = axis === 'h'
                 ? (y - slabRect.y) / slabRect.h
@@ -505,7 +560,7 @@
     if (!Platform.isDouyin && typeof window !== 'undefined') {
       var spaceHeld = false;
       window.addEventListener('keydown', function (e) {
-        if (e.code === 'Space' && !activeModal && !engine.state.completed) {
+        if (e.code === 'Space' && !activeModal && currentIntegral && !engine.state.completed) {
           e.preventDefault();
           Audio.unlock();
           if (!spaceHeld) {
@@ -535,9 +590,8 @@
       }
     });
 
-    // Boot Level 1 and preload thumbnails in background
+    // Boot Level 1 immediately with 100% network priority (remaining levels preload silently after Level 1 renders!)
     loadLevelByIndex(0);
-    preloadAllThumbnails();
 
     // Main 60 FPS requestAnimationFrame Loop
     function tick() {
@@ -547,6 +601,7 @@
       if (
         pointerDown &&
         pointerMode === 'board' &&
+        currentIntegral &&
         !isHoldingRapid &&
         swipeTriggeredCount === 0 &&
         !engine.state.completed &&

@@ -56,19 +56,22 @@
       }
     }
 
-    // Attempt to preload WAV buffers when served over http(s)
+    // Defer WAV buffer preload slightly so Level 1 image gets 100% network priority on boot!
+    // (Real-time procedural WebAudio synth covers any early slices with 0ms latency.)
     if (webCtx && typeof fetch === 'function' && window.location.protocol !== 'file:') {
-      Object.keys(SOUND_FILES).forEach(function (key) {
-        fetch(SOUND_FILES[key])
-          .then(function (r) { return r.ok ? r.arrayBuffer() : null; })
-          .then(function (ab) {
-            if (!ab) return;
-            webCtx.decodeAudioData(ab, function (decoded) {
-              buffers[key] = decoded;
-            }, function () {});
-          })
-          .catch(function () {});
-      });
+      setTimeout(function () {
+        Object.keys(SOUND_FILES).forEach(function (key) {
+          fetch(SOUND_FILES[key])
+            .then(function (r) { return r.ok ? r.arrayBuffer() : null; })
+            .then(function (ab) {
+              if (!ab) return;
+              webCtx.decodeAudioData(ab, function (decoded) {
+                buffers[key] = decoded;
+              }, function () {});
+            })
+            .catch(function () {});
+        });
+      }, 650);
     }
   }
 
