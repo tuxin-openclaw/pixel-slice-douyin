@@ -158,10 +158,10 @@
     var bubbles;
     var micro;
 
-    function lensFor(aspect) {
+    function lensFor(key) {
       // Subdivision only changes aspect by powers of two.
-      var key = Math.round(Math.log(aspect / .78) / Math.LN2);
       if (!lenses[key]) {
+        var aspect = (3 / 4) * Math.pow(2, key);
         var longSide = key === 0 ? 512 : Math.abs(key) === 1 ? 408 : 256;
         lenses[key] = makeLens(Math.round(longSide * Math.min(1, aspect)),
           Math.round(longSide * Math.min(1, 1 / aspect)));
@@ -180,7 +180,7 @@
       ctx.fill();
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = .74;
-      ctx.drawImage(lensFor(.78), 1, 1, 38, 38);
+      ctx.drawImage(lensFor(0), 1, 1, 38, 38);
       return micro;
     }
 
@@ -191,7 +191,7 @@
       var level = (col.level + row.level) * .5;
       var strength = unit(1 - level / 4.5);
       var red = rgb.r, green = rgb.g, blue = rgb.b;
-      var lens = lensFor(.78 * Math.pow(2, row.level - col.level));
+      var lens = lensFor(row.level - col.level);
 
       // Keep the skirt translucent and concentrate light just above the board.
       if (size > 36) {

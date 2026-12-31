@@ -116,7 +116,7 @@
    */
   function createFromImage(img, sampleW, sampleH) {
     var sw = sampleW || 384;
-    var sh = sampleH || 480;
+    var sh = sampleH || 512;
 
     var sampleCanvas = Platform.createOffscreenCanvas(sw, sh);
     var sctx = sampleCanvas.getContext('2d');

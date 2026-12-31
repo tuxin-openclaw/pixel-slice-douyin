@@ -79,13 +79,13 @@
         canvas.style.height = height + 'px';
       }
 
-      // Compute generous centered 3:4 / 4:5 portrait slab that adapts smoothly to any viewport (mobile or desktop!)
+      // Match the portrait photos so the reveal keeps the full frame.
       var topReserve = safeTop + 124;
       dock = ui.dockBounds(height, safeBottom);
       var botReserve = height - dock.y + (height < 620 ? 52 : 70);
       var availH = Math.max(138, height - topReserve - botReserve);
       var maxSlabW = Math.min(width - 36, 520);
-      var slabAspect = 0.78;
+      var slabAspect = 3 / 4;
 
       var sw = maxSlabW;
       var sh = sw / slabAspect;
@@ -123,10 +123,11 @@
 
     // In-memory caches:
     // microCache[levelId] => 0ms synchronous 16x16 IntegralImage (exact colors for 1x1..16x16!)
-    // integralCache[levelId] => full HD 384x480 IntegralImage hot-swapped seamlessly once downloaded!
+    // integralCache[levelId] => photo and its 384x512 color samples
     var microCache = {};
     var integralCache = {};
     var thumbnails = {}; // levelId -> { crisp, mosaic }
+    var thumbWidth = 120, thumbHeight = 160;
     var preloadStarted = false;
 
     // Synchronously prepare all 6 instant micro-integrals & 6x8 mystery thumbnails at t=0ms!
@@ -134,7 +135,7 @@
       if (lvl.micro16) {
         var micro = IntegralImage.createFromMicroGrid(lvl.micro16, 16);
         microCache[lvl.id] = micro;
-        var mThumb = IntegralImage.buildMosaicThumbFromIntegral(micro, 120, 148);
+        var mThumb = IntegralImage.buildMosaicThumbFromIntegral(micro, thumbWidth, thumbHeight);
         thumbnails[lvl.id] = { crisp: mThumb, mosaic: mThumb };
       }
     });
@@ -157,24 +158,11 @@
       return Levels.BOARD_THEMES[0];
     }
 
-    function buildThumbnailPair(img) {
-      var tw = 120;
-      var th = 148;
+    function buildThumbnailPair(photo) {
+      var tw = thumbWidth;
+      var th = thumbHeight;
       var crisp = Platform.createOffscreenCanvas(tw, th);
-      var cctx = crisp.getContext('2d');
-      var iw = img.naturalWidth || img.width || tw;
-      var ih = img.naturalHeight || img.height || th;
-      var tr = tw / th;
-      var sr = iw / ih;
-      var sx = 0, sy = 0, cw = iw, ch = ih;
-      if (sr > tr) {
-        cw = ih * tr;
-        sx = (iw - cw) * 0.5;
-      } else {
-        ch = iw / tr;
-        sy = (ih - ch) * 0.35;
-      }
-      cctx.drawImage(img, sx, sy, cw, ch, 0, 0, tw, th);
+      crisp.getContext('2d').drawImage(photo, 0, 0, tw, th);
 
       // 6x8 mystery pixel preview
       var tiny = Platform.createOffscreenCanvas(6, 8);
@@ -223,10 +211,10 @@
         }
         Platform.loadImage(lvl.src)
           .then(function (img) {
-            thumbnails[lvl.id] = buildThumbnailPair(img);
             if (!integralCache[lvl.id]) {
-              integralCache[lvl.id] = IntegralImage.createFromImage(img, 384, 480);
+              integralCache[lvl.id] = IntegralImage.createFromImage(img);
             }
+            thumbnails[lvl.id] = buildThumbnailPair(integralCache[lvl.id].hdCanvas);
           })
           .catch(function () {})
           .then(function () {
@@ -265,9 +253,9 @@
       // 3. Silently fetch full HD JPEG in background & seamlessly hot-swap with zero flicker!
       Platform.loadImage(lvl.src)
         .then(function (img) {
-          var hdIntegral = IntegralImage.createFromImage(img, 384, 480);
+          var hdIntegral = IntegralImage.createFromImage(img);
           integralCache[lvl.id] = hdIntegral;
-          thumbnails[lvl.id] = buildThumbnailPair(img);
+          thumbnails[lvl.id] = buildThumbnailPair(hdIntegral.hdCanvas);
           if (myToken !== loadToken) return;
           currentIntegral = hdIntegral;
           renderer.invalidateCache();
@@ -290,7 +278,7 @@
             activeModal = null;
             clearBoardEffects();
             engine.reset(7); // Ultra-sharp 128x128 for user photos!
-            currentIntegral = IntegralImage.createFromImage(img, 384, 480);
+            currentIntegral = IntegralImage.createFromImage(img);
             ui.showToast('照片已就绪，开始切出高清大图！');
           });
         })
