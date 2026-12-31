@@ -255,10 +255,10 @@
         drawPillButton(ctx, cPad, btnY2, peekW, btnH, {
           bg: p.isPeekingHD ? 'rgba(255, 180, 71, 0.95)' : 'rgba(24, 18, 12, 0.78)',
           border: 'rgba(255, 255, 255, 0.25)',
-          label: p.isPeekingHD ? '原图中' : '按住看原图',
+          label: p.isPeekingHD ? '切回拼豆' : '看高清原图',
           fontSize: 13
         });
-        addHit('peek_hd', cPad, btnY2, peekW, btnH);
+        addHit('toggle_hd', cPad, btnY2, peekW, btnH);
 
         drawPillButton(ctx, cPad + peekW + gap, btnY2, shareW, btnH, {
           bg: 'rgba(24, 18, 12, 0.78)',

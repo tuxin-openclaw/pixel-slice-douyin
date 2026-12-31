@@ -8,8 +8,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  // Target resolutions escalate with level:
-  // maxLevel=5 => 32x32 (1024 tiles), maxLevel=6 => 64x64 (4096 tiles)
+  // Target resolutions: maxLevel=7 => 128x128 (16,384 ultra-sharp micro-beads!)
   var LEVELS = [
     {
       id: 1,
@@ -17,7 +16,7 @@
       tag: '热身关',
       subtitle: '暖金晨光 · 臂膀线条',
       src: 'assets/levels/level_1.jpg',
-      targetLevel: 5, // 32x32 crisp warm-up for quick dopamine win
+      targetLevel: 7, // 128x128 crisp HD micro-beads!
       accent: '#E8A855'
     },
     {
@@ -26,7 +25,7 @@
       tag: '爆款同款',
       subtitle: '冷调柔光 · 经典切豆',
       src: 'assets/levels/level_2.jpg',
-      targetLevel: 6, // 64x64 authentic reference density
+      targetLevel: 7,
       accent: '#7EA5B8'
     },
     {
@@ -35,7 +34,7 @@
       tag: '高能进阶',
       subtitle: '暗调健身房 · 雕塑轮廓',
       src: 'assets/levels/level_3.jpg',
-      targetLevel: 6,
+      targetLevel: 7,
       accent: '#D98A4E'
     },
     {
@@ -44,7 +43,7 @@
       tag: '氛围拉满',
       subtitle: '盛夏水光 · 暖金与碧蓝',
       src: 'assets/levels/level_4.jpg',
-      targetLevel: 6,
+      targetLevel: 7,
       accent: '#38B6C9'
     },
     {
@@ -53,7 +52,7 @@
       tag: '极致光影',
       subtitle: '黑金轮廓 · 倒三角背影',
       src: 'assets/levels/level_5.jpg',
-      targetLevel: 6,
+      targetLevel: 7,
       accent: '#C99B53'
     },
     {
@@ -62,7 +61,7 @@
       tag: '终极隐藏',
       subtitle: '青橙双色光 · 巅峰颜值',
       src: 'assets/levels/level_6.jpg',
-      targetLevel: 6,
+      targetLevel: 7,
       accent: '#FF6B4A'
     }
   ];

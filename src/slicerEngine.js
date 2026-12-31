@@ -22,7 +22,7 @@
 
   function createEngine(maxLevel) {
     var state = {
-      maxLevel: maxLevel || 6, // 2^6 = 64 => 64x64 (4,096 beads)
+      maxLevel: maxLevel || 7, // 2^7 = 128 => 128x128 (16,384 ultra-sharp beads)
       cols: [],
       rows: [],
       totalCutsDone: 0,
@@ -276,17 +276,24 @@
       if (!first) return [];
 
       // Determine satisfying burst follow-up cuts at high density
+      // Levels 5 (32->64) & 6 (64->128) fire brisk multi-strip waves so 128x128 feels super snappy!
       var extraCount = 0;
       var spacingMs = 45;
+      var batchSize = 1;
       if (curLvl === 3) {
         extraCount = 2; // 8 -> 16: 3 rapid cuts per swipe
-        spacingMs = 46;
+        spacingMs = 44;
       } else if (curLvl === 4) {
         extraCount = 4; // 16 -> 32: 5 rapid cuts per swipe
-        spacingMs = 36;
-      } else if (curLvl >= 5) {
-        extraCount = 7; // 32 -> 64: 8 rapid cuts per swipe
-        spacingMs = 28;
+        spacingMs = 34;
+      } else if (curLvl === 5) {
+        extraCount = 6; // 32 -> 64: 14 strips in brisk waves
+        spacingMs = 26;
+        batchSize = 2;
+      } else if (curLvl >= 6) {
+        extraCount = 7; // 64 -> 128: ultra-sharp fine pass in razor-fast waves
+        spacingMs = 22;
+        batchSize = 4;
       }
 
       for (var i = 1; i <= extraCount; i++) {
@@ -295,11 +302,41 @@
           axis: axis,
           normPos: normPos,
           dir: i % 2 === 0 ? dir : -dir,
-          sequential: false
+          sequential: false,
+          batchSize: batchSize
         });
       }
 
       return [first];
+    }
+
+    /**
+     * Performs a wave of `count` adjacent cuts in a single frame (for silky 64->128 ASMR passes).
+     */
+    function performWaveCut(axis, normPos, count, opts) {
+      var lastRes = null;
+      var stageUp = false;
+      var justCompleted = false;
+      var n = Math.max(1, count || 1);
+      for (var i = 0; i < n; i++) {
+        if (state.completed) break;
+        var res = performSingleCut(axis, normPos, opts);
+        if (!res) break;
+        lastRes = res;
+        if (res.stageUp) {
+          stageUp = true;
+          break; // Stop cleanly at pass boundary so H/V switch feels crisp
+        }
+        if (res.justCompleted) {
+          justCompleted = true;
+          break;
+        }
+      }
+      if (lastRes) {
+        lastRes.stageUp = stageUp;
+        lastRes.justCompleted = justCompleted;
+      }
+      return lastRes;
     }
 
     /**
@@ -310,11 +347,17 @@
       if (state.pendingQueue.length > 0 && !state.completed) {
         while (state.pendingQueue.length > 0 && state.pendingQueue[0].dueAt <= now) {
           var item = state.pendingQueue.shift();
-          var res = performSingleCut(item.axis, item.normPos, {
-            dir: item.dir,
-            now: now,
-            sequential: item.sequential
-          });
+          var res = item.batchSize > 1
+            ? performWaveCut(item.axis, item.normPos, item.batchSize, {
+                dir: item.dir,
+                now: now,
+                sequential: item.sequential
+              })
+            : performSingleCut(item.axis, item.normPos, {
+                dir: item.dir,
+                now: now,
+                sequential: item.sequential
+              });
           if (res) results.push(res);
           if (state.completed) break;
         }
@@ -336,18 +379,23 @@
     }
 
     /**
-     * Auto-slice interval (ms) when holding down for ASMR rapid slice mode.
-     * Starts deliberate on big chunky slabs, accelerates smoothly to rhythmic "哒哒哒哒" on fine beads!
+     * Auto-slice interval (ms) & batch size when holding down for ASMR rapid slice mode.
+     * Starts deliberate on big chunky slabs, accelerates smoothly to rhythmic "哒哒哒哒" all the way to 128x128!
      */
-    function getHoldIntervalMs() {
+    function getHoldStepConfig() {
       var axis = getSuggestedAxis() || 'h';
       var lvl = getMinLevel(axis === 'h' ? state.rows : state.cols);
-      if (lvl === 0) return 260;
-      if (lvl === 1) return 210;
-      if (lvl === 2) return 145;
-      if (lvl === 3) return 88;
-      if (lvl === 4) return 54;
-      return 34;
+      if (lvl === 0) return { intervalMs: 250, batch: 1 };
+      if (lvl === 1) return { intervalMs: 195, batch: 1 };
+      if (lvl === 2) return { intervalMs: 135, batch: 1 };
+      if (lvl === 3) return { intervalMs: 82, batch: 1 };
+      if (lvl === 4) return { intervalMs: 48, batch: 1 };
+      if (lvl === 5) return { intervalMs: 32, batch: 2 };
+      return { intervalMs: 26, batch: 4 }; // Level 6 (64->128): 16 razor-crisp waves per axis
+    }
+
+    function getHoldIntervalMs() {
+      return getHoldStepConfig().intervalMs;
     }
 
     /**
@@ -379,11 +427,13 @@
       state: state,
       reset: reset,
       performSingleCut: performSingleCut,
+      performWaveCut: performWaveCut,
       triggerSwipe: triggerSwipe,
       update: update,
       getSuggestedAxis: getSuggestedAxis,
       getNextGuide: getNextGuide,
       getHoldIntervalMs: getHoldIntervalMs,
+      getHoldStepConfig: getHoldStepConfig,
       getProgress: getProgress,
       getResolutionLabel: getResolutionLabel,
       getTargetResolutionLabel: getTargetResolutionLabel

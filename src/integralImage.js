@@ -14,8 +14,8 @@
    * Allows exact O(1) average RGB queries for any rectangular tile [u0,u1] x [v0,v1].
    */
   function createFromImage(img, sampleW, sampleH) {
-    var sw = sampleW || 256;
-    var sh = sampleH || 320;
+    var sw = sampleW || 512;
+    var sh = sampleH || 640;
 
     // 1. Sample canvas for integral table
     var sampleCanvas = Platform.createOffscreenCanvas(sw, sh);
@@ -39,8 +39,8 @@
     sctx.drawImage(img, sx, sy, cw, ch, 0, 0, sw, sh);
     var imgData = sctx.getImageData(0, 0, sw, sh).data;
 
-    // 2. Also keep an HD cropped preview canvas for "peek original" reveal
-    var hdW = Math.min(480, Math.max(360, sw * 1.5));
+    // 2. Also keep an ultra-crisp HD cropped preview canvas for "peek/toggle original"
+    var hdW = Math.min(720, Math.max(540, sw));
     var hdH = Math.round(hdW / targetRatio);
     var hdCanvas = Platform.createOffscreenCanvas(hdW, hdH);
     var hctx = hdCanvas.getContext('2d');

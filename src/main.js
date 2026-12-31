@@ -40,7 +40,7 @@
 
     var renderer = Renderer.createRenderer();
     var ui = UI.createUI();
-    var engine = SlicerEngine.createEngine(5);
+    var engine = SlicerEngine.createEngine(7);
 
     var save = Platform.storageGet(STORAGE_KEY, null) || {
       unlockedMaxId: 2, // Level 1 & 2 ready to play out of the box!
@@ -112,6 +112,7 @@
     var currentIntegral = null;
     var activeModal = null; // null | 'levels' | 'styles'
     var isPeekingHD = false;
+    var hdToggleLocked = false;
     var hdRevealAlpha = 0;
     var isRecording = false;
 
@@ -198,6 +199,7 @@
       isCustom = false;
       var lvl = Levels.LEVELS[idx];
       isPeekingHD = false;
+      hdToggleLocked = false;
       hdRevealAlpha = 0;
       renderer.clearEffects();
       renderer.invalidateCache();
@@ -206,7 +208,7 @@
 
       Platform.loadImage(lvl.src)
         .then(function (img) {
-          currentIntegral = IntegralImage.createFromImage(img, 256, 320);
+          currentIntegral = IntegralImage.createFromImage(img, 512, 640);
           if (!thumbnails[lvl.id]) {
             thumbnails[lvl.id] = buildThumbnailPair(img);
           }
@@ -225,11 +227,12 @@
             customName = res.name || '我的照片';
             activeModal = null;
             isPeekingHD = false;
+            hdToggleLocked = false;
             hdRevealAlpha = 0;
             renderer.clearEffects();
             renderer.invalidateCache();
-            engine.reset(6); // Crisp 64x64 for user photos!
-            currentIntegral = IntegralImage.createFromImage(img, 256, 320);
+            engine.reset(7); // Ultra-sharp 128x128 for user photos!
+            currentIntegral = IntegralImage.createFromImage(img, 512, 640);
             ui.showToast('照片已就绪，开始切出高清大图！');
           });
         })
@@ -319,9 +322,13 @@
         Audio.setMuted(save.muted);
         saveProgress();
         ui.showToast(save.muted ? '已关闭音效' : '已开启 ASMR 音效', 1200);
+      } else if (id === 'toggle_hd') {
+        hdToggleLocked = !hdToggleLocked;
+        isPeekingHD = hdToggleLocked;
       } else if (id === 'reset_board') {
         if (currentIntegral) {
           isPeekingHD = false;
+          hdToggleLocked = false;
           hdRevealAlpha = 0;
           renderer.clearEffects();
           renderer.invalidateCache();
@@ -342,8 +349,8 @@
         var lvl = Levels.LEVELS[currentLevelIndex];
         var ok = Platform.share({
           title: isCustom
-            ? '我把照片切成了4096颗拼豆！你也来试试'
-            : '第' + lvl.id + '关「' + lvl.title + '」已切出高清大图！太解压了'
+            ? '我把照片切成了16384颗超清拼豆！你也来试试'
+            : '第' + lvl.id + '关「' + lvl.title + '」已切出128×128超清大图！太解压了'
         });
         if (!ok) {
           ui.showToast('在抖音小游戏中可直接分享视频/好友哦！', 2000);
@@ -470,7 +477,7 @@
       onEnd: function (x, y) {
         var now = Platform.now();
         if (pointerMode === 'peek_btn') {
-          isPeekingHD = false;
+          isPeekingHD = hdToggleLocked;
         } else if (pointerMode === 'rapid_btn') {
           stopRapidHold();
         } else if (pointerMode === 'board') {
@@ -550,20 +557,24 @@
         nextRapidAt = now;
       }
 
-      // Drive ASMR rapid-slice sequential march (exact Reference Image 2 vibe!)
+      // Drive ASMR rapid-slice sequential march (exact Reference Image 2 vibe, brisk all the way to 128x128!)
       if (isHoldingRapid && !engine.state.completed && currentIntegral) {
         if (now >= nextRapidAt) {
           var axis = engine.getSuggestedAxis();
           if (axis) {
             rapidDirToggle = -rapidDirToggle;
-            var res = engine.performSingleCut(axis, 0.5, {
+            var stepCfg = engine.getHoldStepConfig();
+            var cutOpts = {
               sequential: true,
               reverse: axis === 'h', // Bottom-to-top horizontal march matches Reference Image 2!
               dir: rapidDirToggle,
               now: now
-            });
+            };
+            var res = stepCfg.batch > 1
+              ? engine.performWaveCut(axis, 0.5, stepCfg.batch, cutOpts)
+              : engine.performSingleCut(axis, 0.5, cutOpts);
             handleCutResult(res);
-            nextRapidAt = now + engine.getHoldIntervalMs();
+            nextRapidAt = now + stepCfg.intervalMs;
           } else {
             stopRapidHold();
           }
