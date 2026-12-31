@@ -50,615 +50,438 @@
       return null;
     }
 
-    function drawPillButton(ctx, x, y, w, h, opts) {
-      ctx.save();
-      ctx.shadowColor = 'rgba(0,0,0,0.16)';
-      ctx.shadowBlur = opts.active ? 12 : 8;
-      ctx.shadowOffsetY = 3;
-      ctx.fillStyle = opts.bg || 'rgba(28, 22, 16, 0.72)';
-      roundRect(ctx, x, y, w, h, opts.radius || h * 0.5);
+    var ink = '#442B24';
+    var muted = '#785750';
+    var cream = '#FFFAEF';
+    var berry = '#BB3042';
+
+    function rect(ctx, x, y, w, h, radius, color) {
+      roundRect(ctx, x, y, w, h, radius);
+      ctx.fillStyle = color;
       ctx.fill();
-      ctx.shadowBlur = 0;
+    }
 
-      if (opts.border) {
-        ctx.strokeStyle = opts.border;
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
+    function disk(ctx, x, y, r, color) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function label(ctx, text, x, y, size, color, weight, align, maxWidth) {
+      ctx.font = (weight || 600) + ' ' + size + 'px ' + FONT;
+      ctx.fillStyle = color;
+      ctx.textAlign = align || 'center';
+      ctx.textBaseline = 'middle';
+      if (maxWidth && ctx.measureText(text).width > maxWidth) {
+        while (text.length && ctx.measureText(text + '…').width > maxWidth) text = text.slice(0, -1);
+        text += '…';
       }
+      ctx.fillText(text, x, y);
+    }
 
-      if (opts.icon && opts.label) {
-        ctx.fillStyle = opts.color || '#FFFFFF';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.font = '700 ' + (opts.iconSize || 16) + 'px ' + FONT;
-        ctx.fillText(opts.icon, x + w * 0.5, y + h * 0.36);
-        ctx.font = '600 ' + (opts.fontSize || 11) + 'px ' + FONT;
-        ctx.fillStyle = opts.subColor || 'rgba(255,255,255,0.90)';
-        ctx.fillText(opts.label, x + w * 0.5, y + h * 0.73);
-      } else if (opts.label) {
-        ctx.fillStyle = opts.color || '#FFFFFF';
-        ctx.font = (opts.weight || '700') + ' ' + (opts.fontSize || 14) + 'px ' + FONT;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(opts.label, x + w * 0.5, y + h * 0.5 + 0.5);
+    function raised(ctx, x, y, w, h, r, fill) {
+      ctx.save();
+      ctx.shadowColor = 'rgba(70,30,11,.21)';
+      ctx.shadowOffsetY = 4;
+      ctx.shadowBlur = 11;
+      rect(ctx, x, y + 2, w, h, r, '#E3C6A5');
+      ctx.restore();
+      rect(ctx, x, y, w, h, r, fill || cream);
+    }
+
+    function line(ctx, pts, fill) {
+      ctx.beginPath();
+      ctx.moveTo(pts[0], pts[1]);
+      for (var i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+      if (fill) {
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+      }
+      ctx.stroke();
+    }
+
+    // One 24-unit drawing grid shared by the game, drawer and completion controls.
+    function icon(ctx, id, x, y, size, color) {
+      ctx.save();
+      ctx.translate(x - size / 2, y - size / 2);
+      ctx.scale(size / 24, size / 24);
+      ctx.lineJoin = ctx.lineCap = 'round';
+      ctx.strokeStyle = color || ink;
+      ctx.lineWidth = 2.15;
+      switch (id) {
+        case 'reset':
+          ctx.beginPath();
+          ctx.arc(12, 12.5, 8, -2.48, 2.45);
+          ctx.stroke();
+          line(ctx, [5.4, 2.5, 5.4, 8.3, 11, 8.3]);
+          break;
+        case 'mute':
+        case 'sound':
+          line(ctx, [2.5, 9, 6, 9, 11, 5, 11, 19, 6, 15, 2.5, 15], color || ink);
+          if (id === 'mute') {
+            line(ctx, [16, 9, 22, 15]);
+            line(ctx, [16, 15, 22, 9]);
+          } else {
+            for (var r = 5; r <= 9; r += 4) {
+              ctx.beginPath();
+              ctx.arc(12, 12, r, -.72, .72);
+              ctx.stroke();
+            }
+          }
+          break;
+        case 'record':
+          roundRect(ctx, 2, 5, 13, 14, 3);
+          ctx.stroke();
+          line(ctx, [15, 10, 21.5, 6, 21.5, 18, 15, 14]);
+          break;
+        case 'stop': rect(ctx, 5, 5, 14, 14, 3, berry); break;
+        case 'down': line(ctx, [6, 9, 12, 15, 18, 9]); break;
+        case 'next': line(ctx, [9, 5, 16, 12, 9, 19]); break;
+        case 'close':
+          line(ctx, [6, 6, 18, 18]);
+          line(ctx, [18, 6, 6, 18]);
+          break;
+        case 'check': line(ctx, [4, 12, 10, 18, 20, 6]); break;
+        case 'lock':
+          ctx.beginPath();
+          ctx.arc(12, 9, 5, Math.PI, 2 * Math.PI);
+          ctx.stroke();
+          roundRect(ctx, 4, 9, 16, 12, 3);
+          ctx.stroke();
+          line(ctx, [12, 14, 12, 16]);
+          break;
+        case 'bolt':
+          ctx.lineWidth = 1.6;
+          line(ctx, [14, 1.8, 3.5, 14, 10.5, 14, 9, 22, 20.6, 9, 13, 9], color);
+          break;
+        case 'share':
+          line(ctx, [7, 11, 17, 5]);
+          line(ctx, [7, 13, 17, 19]);
+          disk(ctx, 5, 12, 3.6, ink);
+          disk(ctx, 18.5, 5, 3.6, ink);
+          disk(ctx, 18.5, 19, 3.6, ink);
+          break;
+        case 'grid':
+          ctx.lineWidth = 1.5;
+          for (var i = 0; i < 4; i++) {
+            var gx = i % 2 ? 13.2 : 2;
+            var gy = i < 2 ? 2 : 13.2;
+            rect(ctx, gx, gy, 8.6, 8.6, 2.6, ['#FF8779','#FFCB5C','#87D9C7','#FFAF74'][i]);
+            ctx.stroke();
+            rect(ctx, gx + 1.8, gy + 1.5, 3.3, 1.3, .65, 'rgba(255,255,255,.8)');
+          }
+          break;
+        case 'photo':
+          ctx.lineWidth = 1.6;
+          rect(ctx, 2, 3.6, 19.8, 17, 3.8, '#9CDBEF');
+          ctx.stroke();
+          disk(ctx, 8, 9, 2.3, '#FFF8CD');
+          line(ctx, [3, 17, 8, 12.8, 11, 15, 16, 9.7, 21.5, 15, 21.5, 18, 19, 20.6, 5, 20.6, 3, 19], '#98D6A3');
+          break;
+        case 'knife':
+          ctx.lineWidth = 1.55;
+          ctx.translate(12, 12);
+          ctx.rotate(-.76);
+          ctx.beginPath();
+          ctx.moveTo(-13, 3.8);
+          ctx.quadraticCurveTo(-11, -4.6, -6, -4.6);
+          ctx.lineTo(4, -4.6);
+          ctx.lineTo(4, 4.7);
+          ctx.quadraticCurveTo(-7, 5.6, -13, 3.8);
+          ctx.fillStyle = '#C5D6E2';
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = '#FFF';
+          line(ctx, [-9.5, 2.5, 2, 2.5]);
+          ctx.strokeStyle = ink;
+          rect(ctx, 4, -4.7, 10, 5.8, 2, '#FF9979');
+          ctx.stroke();
+          disk(ctx, 7.2, -1.8, .82, ink);
+          break;
+        case 'swipe':
+          line(ctx, [2, 12, 22, 12]);
+          line(ctx, [6, 8, 2, 12, 6, 16]);
+          line(ctx, [18, 8, 22, 12, 18, 16]);
+          break;
       }
       ctx.restore();
     }
 
-    function drawIconCircle(ctx, cx, cy, r, icon, bg, color, border) {
+    function jellyMark(ctx, x, y) {
       ctx.save();
-      ctx.shadowColor = 'rgba(0,0,0,0.16)';
-      ctx.shadowBlur = 8;
-      ctx.shadowOffsetY = 2;
-      ctx.fillStyle = bg || 'rgba(28, 22, 16, 0.68)';
+      ctx.translate(x, y);
+      ctx.rotate(-.105);
+      raised(ctx, -19, -18, 38, 37, 13);
+      var g = ctx.createLinearGradient(0, -14, 0, 15);
+      g.addColorStop(0, '#FF967F');
+      g.addColorStop(.7, '#FF6E75');
+      g.addColorStop(1, '#EB425D');
+      rect(ctx, -16, -15, 32, 31, 10, g);
+      rect(ctx, -11, -11, 10, 3.2, 1.6, '#FFE7DB');
+      disk(ctx, -7.2, 1, 1.8, ink);
+      disk(ctx, 7.2, 1, 1.8, ink);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.9;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.shadowBlur = 0;
-      if (border) {
-        ctx.strokeStyle = border;
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-      }
-      ctx.fillStyle = color || '#FFFFFF';
-      ctx.font = '700 15px ' + FONT;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(icon, cx, cy + 0.5);
+      ctx.arc(0, 2, 3.2, .18, Math.PI - .18);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function action(ctx, x, y, w, h, title, symbol, pressed) {
+      var depth = pressed ? 1 : 4;
+      y += 4 - depth;
+      rect(ctx, x, y + depth, w, h - 4, 18, '#AE293B');
+      var grad = ctx.createLinearGradient(x, y, x + w * .17, y + h);
+      grad.addColorStop(0, pressed ? '#E64C45' : '#FF7962');
+      grad.addColorStop(.76, '#E63950');
+      grad.addColorStop(1, '#DA3044');
+      rect(ctx, x, y, w, h - 4, 18, grad);
+      ctx.save();
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(255,255,255,.45)';
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x + 9, y + 8);
+      ctx.quadraticCurveTo(x + 12, y + 4, x + 19, y + 4);
+      ctx.lineTo(x + w * .32, y + 4);
+      ctx.stroke();
+      ctx.restore();
+      var fs = Math.min(17, Math.floor((w - 35) / title.length));
+      var cx = x + w * .5;
+      var cy = y + (h - 4) * .5;
+      var suffix = symbol === 'next';
+      icon(ctx, symbol, cx + (suffix ? 1 : -1) * (title.length * fs * .5 + 4), cy, 21, '#FFFADE');
+      ctx.save();
+      ctx.shadowColor = 'rgba(119,21,29,.45)';
+      ctx.shadowOffsetY = 1.5;
+      label(ctx, title, cx + (suffix ? -12 : 12), cy + 1, fs, '#FFFFFF', 800);
       ctx.restore();
     }
 
     function render(ctx, p) {
       hitRegions = [];
-      var w = p.width;
-      var h = p.height;
-      var safeTop = p.safeTop;
-      var safeBottom = p.safeBottom;
-      var now = p.now;
-      var engine = p.engine;
-      var st = engine.state;
+      var w = p.width, h = p.height;
+      var st = p.engine.state;
+      var uiW = Math.min(w - 32, 508);
+      var left = Math.round((w - uiW) / 2);
+      var right = left + uiW;
+      var top = p.safeTop + 7;
+      var inkOnBoard = p.currentTheme.uiText;
+      var narrow = uiW < 310;
+      var controls = p.canRecord ? 3 : 2;
+      var headerW = uiW - controls * 46;
       var level = p.currentLevel;
-      var isCustom = p.isCustom;
-      var progress = engine.getProgress();
-      var pct = Math.round(progress * 100);
-
-      // Responsive centered UI column: full-bleed on phones, balanced centered column on desktop wide viewports
-      var uiW = Math.min(w, 480);
-      var uiX = Math.round((w - uiW) * 0.5);
-
-      // 1. TOP HUD BAR
-      var topY = safeTop + 6;
-      var pillH = 38;
-      var padX = 16;
-
-      // Left Level Pill (clickable -> opens level selector)
-      var lvlText = isCustom
-        ? '自定义 · ' + (p.customName || '我的照片')
-        : '第 ' + level.id + ' 关 · ' + level.title;
+      var pen = left + 51;
       ctx.save();
-      ctx.font = '700 14px ' + FONT;
-      var textW = ctx.measureText(lvlText).width;
-      ctx.restore();
-      var rightReserve = p.canRecord ? 182 : 138;
-      var pillW = Math.min(uiW - rightReserve, Math.max(126, textW + 40));
+      jellyMark(ctx, left + 21, top + 21);
+      var title = p.isCustom ? '我的照片' : '第 ' + level.id + ' 关';
+      label(ctx, title, pen, top + 11, 19, inkOnBoard, 800, 'left');
+      icon(ctx, 'down', pen + ctx.measureText(title).width + 11, top + 12, 17, inkOnBoard);
+      label(ctx, p.isCustom ? p.customName : level.title, pen, top + 34, 13, inkOnBoard, 500, 'left', headerW - 54);
+      addHit('open_levels', left, top - 3, headerW, 48);
 
-      drawPillButton(ctx, uiX + padX, topY, pillW, pillH, {
-        bg: 'rgba(24, 18, 12, 0.72)',
-        border: 'rgba(255, 255, 255, 0.16)',
-        label: lvlText + ' ▾',
-        fontSize: 13.5
-      });
-      addHit('open_levels', uiX + padX, topY, pillW, pillH);
-
-      // Right utility circles: Sound & Reset (& Recorder on Douyin)
-      var btnR = 19;
-      var soundX = uiX + uiW - padX - btnR;
-      var resetX = soundX - btnR * 2 - 10;
-      var btnY = topY + btnR;
-
-      drawIconCircle(
-        ctx, soundX, btnY, btnR,
-        p.muted ? '🔇' : '🔊',
-        'rgba(24, 18, 12, 0.70)', '#FFFFFF', 'rgba(255,255,255,0.16)'
-      );
-      addHit('toggle_mute', soundX - btnR, btnY - btnR, btnR * 2, btnR * 2);
-
-      drawIconCircle(
-        ctx, resetX, btnY, btnR,
-        '↺',
-        'rgba(24, 18, 12, 0.70)', '#FFFFFF', 'rgba(255,255,255,0.16)'
-      );
-      addHit('reset_board', resetX - btnR, btnY - btnR, btnR * 2, btnR * 2);
-
-      if (p.canRecord) {
-        var recX = resetX - btnR * 2 - 10;
-        drawIconCircle(
-          ctx, recX, btnY, btnR,
-          p.isRecording ? '■' : '●',
-          p.isRecording ? 'rgba(235, 64, 52, 0.90)' : 'rgba(24, 18, 12, 0.70)',
-          p.isRecording ? '#FFFFFF' : '#FF5C5C',
-          'rgba(255,255,255,0.2)'
-        );
-        addHit('toggle_record', recX - btnR, btnY - btnR, btnR * 2, btnR * 2);
+      var buttons = [p.muted ? 'mute' : 'sound', 'reset', p.isRecording ? 'stop' : 'record'];
+      var ids = ['toggle_mute', 'reset_board', 'toggle_record'];
+      for (var n = 0; n < controls; n++) {
+        var cx = right - 20 - n * 46;
+        raised(ctx, cx - 19, top + 2, 38, 38, 19);
+        icon(ctx, buttons[n], cx, top + 21, 22);
+        addHit(ids[n], cx - 22, top - 1, 44, 44);
       }
 
-      // 2. CLARITY PROGRESS & RESOLUTION STRIP
-      var barY = topY + pillH + 10;
-      var barX = uiX + padX;
-      var barW = uiW - padX * 2;
-      var barH = 26;
-
-      ctx.save();
-      ctx.fillStyle = 'rgba(24, 18, 12, 0.52)';
-      roundRect(ctx, barX, barY, barW, barH, 13);
-      ctx.fill();
-
-      // Inner progress fill
-      var innerPad = 3;
-      var trackW = barW - innerPad * 2;
-      var fillW = Math.max(progress > 0 ? 18 : 0, trackW * progress);
-      if (fillW > 0) {
-        var pGrad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
-        pGrad.addColorStop(0, '#FFB347');
-        pGrad.addColorStop(0.55, '#FF7B54');
-        pGrad.addColorStop(1, '#FF4D6D');
-        ctx.fillStyle = pGrad;
-        roundRect(ctx, barX + innerPad, barY + innerPad, fillW, barH - innerPad * 2, 10);
-        ctx.fill();
-      }
-
-      // Left clarity text & Right resolution text
-      ctx.font = '700 12px ' + FONT;
-      ctx.fillStyle = '#FFFFFF';
-      ctx.shadowColor = 'rgba(0,0,0,0.45)';
-      ctx.shadowBlur = 4;
-      ctx.textBaseline = 'middle';
-      ctx.textAlign = 'left';
-      ctx.fillText('清晰度 ' + pct + '%', barX + 12, barY + barH * 0.5 + 0.5);
-
-      ctx.textAlign = 'right';
-      ctx.fillText(
-        '像素 ' + engine.getResolutionLabel() + ' / ' + engine.getTargetResolutionLabel(),
-        barX + barW - 12,
-        barY + barH * 0.5 + 0.5
-      );
-      ctx.restore();
-
-      // Live Combo Pill (when actively comboing >= 3)
-      if (st.combo >= 3 && !st.completed) {
-        var comboScale = 1 + Math.min(0.18, (st.combo % 4) * 0.04);
+      var progress = p.engine.getProgress();
+      var pct = st.completed ? 100 : Math.min(99, Math.round(progress * 100));
+      label(ctx, '清晰度  ' + pct + '%', left + 2, top + 69, 13, inkOnBoard, 700, 'left');
+      label(ctx, p.engine.getResolutionLabel() + '  /  ' + p.engine.getTargetResolutionLabel(), right - 2,
+        top + 69, 13, inkOnBoard, 600, 'right');
+      if (!st.completed && st.combo >= 3) {
+        var bump = 1 + .08 * Math.exp(-Math.max(0, p.now - st.lastCutAt) / 90);
+        var accent = p.currentTheme.id === 'walnut' ? '#FFD98B' : '#9B2631';
         ctx.save();
-        ctx.translate(w * 0.5, barY + barH + 19);
-        ctx.scale(comboScale, comboScale);
-        var cLabel = st.combo >= 15 ? '🔥 极速狂切 x' + st.combo : '⚡ 连切 x' + st.combo;
-        ctx.font = '800 13px ' + FONT;
-        var cw = ctx.measureText(cLabel).width + 24;
-        ctx.fillStyle = st.combo >= 15 ? 'rgba(255, 77, 109, 0.92)' : 'rgba(255, 148, 54, 0.90)';
-        roundRect(ctx, -cw * 0.5, -13, cw, 26, 13);
-        ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(cLabel, 0, 0.5);
+        ctx.translate(w * .5 - 12, top + 69);
+        ctx.scale(bump, bump);
+        icon(ctx, 'bolt', -27, -1, 15, accent);
+        label(ctx, '× ' + st.combo, 5, 0, 14, accent, 800);
         ctx.restore();
       }
+      var trackY = top + 82;
+      rect(ctx, left, trackY + 1, uiW, 10, 5, 'rgba(255,255,255,.58)');
+      rect(ctx, left, trackY, uiW, 10, 5, 'rgba(69,35,16,.26)');
+      rect(ctx, left + 1, trackY + 1.7, uiW - 2, 7.3, 4, '#FFFAEC');
+      if (progress > 0) {
+        var fillW = Math.max(8, (uiW - 2) * progress);
+        var fill = ctx.createLinearGradient(left, 0, left + fillW, 0);
+        fill.addColorStop(0, '#FF9B58');
+        fill.addColorStop(1, '#EE3958');
+        rect(ctx, left + 1, trackY + 1, fillW, 8, 4, fill);
+        rect(ctx, left + 4, trackY + 2, fillW - 6, 2, 1, 'rgba(255,255,255,.45)');
+      }
 
-      // 3. BOTTOM AREA: Completion Action Bar OR Tactile Dock
-      var dockH = 62;
-      var dockY = h - safeBottom - dockH - 8;
-
-      if (st.completed) {
-        // Sleek completion action dock right below the finished 128x128 artwork
-        var cPad = 16;
-        var gap = 10;
-        var btnH = 48;
-        var btnY2 = dockY + 6;
-        var availDockW = uiW - cPad * 2 - gap * 2;
-        var peekW = availDockW * 0.30;
-        var shareW = availDockW * 0.28;
-        var nextW = availDockW - peekW - shareW;
-        var cStart = uiX + cPad;
-
-        drawPillButton(ctx, cStart, btnY2, peekW, btnH, {
-          bg: p.isPeekingHD ? 'rgba(255, 180, 71, 0.95)' : 'rgba(24, 18, 12, 0.78)',
-          border: 'rgba(255, 255, 255, 0.25)',
-          label: p.isPeekingHD ? '切回拼豆' : '看高清原图',
-          fontSize: 13
-        });
-        addHit('toggle_hd', cStart, btnY2, peekW, btnH);
-
-        drawPillButton(ctx, cStart + peekW + gap, btnY2, shareW, btnH, {
-          bg: 'rgba(24, 18, 12, 0.78)',
-          border: 'rgba(255, 255, 255, 0.25)',
-          label: '炫耀一下',
-          fontSize: 13
-        });
-        addHit('share_result', cStart + peekW + gap, btnY2, shareW, btnH);
-
-        var nextLabel = isCustom
-          ? '再传一张'
-          : (p.hasNextLevel ? '下一关 ▶' : '重温关卡');
-        var nextX = cStart + peekW + shareW + gap * 2;
-        ctx.save();
-        var nGrad = ctx.createLinearGradient(nextX, btnY2, nextX + nextW, btnY2 + btnH);
-        nGrad.addColorStop(0, '#FF8A3D');
-        nGrad.addColorStop(1, '#FF4769');
-        drawPillButton(ctx, nextX, btnY2, nextW, btnH, {
-          bg: nGrad,
-          border: 'rgba(255, 255, 255, 0.35)',
-          label: nextLabel,
-          fontSize: 15,
-          active: true
-        });
-        ctx.restore();
-        addHit('next_level', nextX, btnY2, nextW, btnH);
-      } else {
-        // 4-Button Bottom Dock: [选关] [传图] [装扮] [长按连切]
-        var dPad = 14;
-        var dGap = 9;
-        var smallW = Math.min(72, (uiW - dPad * 2 - dGap * 3) * 0.215);
-        var rapidW = uiW - dPad * 2 - smallW * 3 - dGap * 3;
-        var xCur = uiX + dPad;
-
-        drawPillButton(ctx, xCur, dockY, smallW, dockH, {
-          bg: 'rgba(24, 18, 12, 0.74)',
-          border: 'rgba(255,255,255,0.16)',
-          radius: 18,
-          icon: '🖼️',
-          label: '选关',
-          iconSize: 18,
-          fontSize: 11.5
-        });
-        addHit('open_levels', xCur, dockY, smallW, dockH);
-        xCur += smallW + dGap;
-
-        drawPillButton(ctx, xCur, dockY, smallW, dockH, {
-          bg: 'rgba(24, 18, 12, 0.74)',
-          border: 'rgba(255,255,255,0.16)',
-          radius: 18,
-          icon: '📷',
-          label: '传图切',
-          iconSize: 18,
-          fontSize: 11.5
-        });
-        addHit('upload_photo', xCur, dockY, smallW, dockH);
-        xCur += smallW + dGap;
-
-        drawPillButton(ctx, xCur, dockY, smallW, dockH, {
-          bg: 'rgba(24, 18, 12, 0.74)',
-          border: 'rgba(255,255,255,0.16)',
-          radius: 18,
-          icon: '🔪',
-          label: '刀具',
-          iconSize: 18,
-          fontSize: 11.5
-        });
-        addHit('open_styles', xCur, dockY, smallW, dockH);
-        xCur += smallW + dGap;
-
-        // Primary Tactile "长按连切" ASMR Hold Button
-        var holdPulse = p.isHoldingRapid ? 1 : (0.5 + 0.5 * Math.sin(now * 0.0045));
-        ctx.save();
-        var rGrad = ctx.createLinearGradient(xCur, dockY, xCur + rapidW, dockY + dockH);
-        if (p.isHoldingRapid) {
-          rGrad.addColorStop(0, '#FF4D6D');
-          rGrad.addColorStop(1, '#FF8C42');
-        } else {
-          rGrad.addColorStop(0, '#FF9A3C');
-          rGrad.addColorStop(1, '#FF5757');
+      var dockH = p.dock.h;
+      var dockY = p.dock.y;
+      var edge = p.slabRect.y + p.slabRect.h;
+      var hintY = edge + (dockY - edge) * .54 + 4;
+      if (dockY - edge >= 34 && !p.activeModal && !(toastMsg && p.now < toastUntil)) {
+        if (st.completed) {
+          icon(ctx, 'check', w * .5 - 40, hintY, 20, inkOnBoard);
+          label(ctx, '切割完成', w * .5 + 12, hintY + 1, 16, inkOnBoard, 700);
+        } else if (p.showGuide) {
+          icon(ctx, 'swipe', w * .5 - 87, hintY, 19, inkOnBoard);
+          label(ctx, '横划或竖划切开，长按连切', w * .5 + 12, hintY + 1, 13, inkOnBoard);
         }
-        drawPillButton(ctx, xCur, dockY, rapidW, dockH, {
-          bg: rGrad,
-          border: 'rgba(255, 255, 255, ' + (0.28 + holdPulse * 0.25).toFixed(2) + ')',
-          radius: 18,
-          icon: p.isHoldingRapid ? '⚡⚡⚡' : '⚡',
-          label: p.isHoldingRapid ? '极速连切中...' : '按住极速连切',
-          iconSize: 16,
-          fontSize: 12.5,
-          active: p.isHoldingRapid
-        });
-        ctx.restore();
-        addHit('hold_rapid', xCur, dockY, rapidW, dockH);
       }
 
-      // 4. MODAL DRAWERS (Levels Gallery OR Knife/Board Style Drawer)
-      if (p.activeModal === 'levels') {
-        renderLevelsModal(ctx, p);
-      } else if (p.activeModal === 'styles') {
-        renderStylesModal(ctx, p);
+      raised(ctx, left - 4, dockY, uiW + 8, dockH, 25);
+      var items = st.completed
+        ? [['toggle_hd', p.isPeekingHD ? 'grid' : 'photo', p.isPeekingHD ? '切回拼豆' : '看原图'], ['share_result', 'share', '分享']]
+        : [['open_levels', 'grid', '选关'], ['upload_photo', 'photo', '传图'], ['open_styles', 'knife', '装扮']];
+      var mainW = Math.round(uiW * (st.completed ? .44 : .4));
+      var cellW = (uiW - mainW - 10) / items.length;
+      for (var k = 0; k < items.length; k++) {
+        var x = left + k * cellW;
+        icon(ctx, items[k][1], x + cellW * .5, dockY + dockH * .5 - 10, narrow ? 24 : 26);
+        label(ctx, items[k][2], x + cellW * .5, dockY + dockH * .5 + 17, 12, ink, 600);
+        addHit(items[k][0], x, dockY, cellW, dockH);
       }
+      var primaryX = right - mainW - 5;
+      var next = p.isCustom ? '再传一张' : p.hasNextLevel ? '下一关' : '重温关卡';
+      action(ctx, primaryX, dockY + 9, mainW, dockH - 18,
+        st.completed ? next : p.isHoldingRapid ? '连切中' : '按住连切', st.completed ? 'next' : 'bolt', p.isHoldingRapid);
+      addHit(st.completed ? 'next_level' : 'hold_rapid', primaryX - 3, dockY + 3, mainW + 7, dockH - 6);
 
-      // 5. TRANSIENT TOAST
-      if (toastMsg && now < toastUntil) {
-        var rem = toastUntil - now;
-        var ta = rem < 260 ? rem / 260 : 1;
-        ctx.save();
-        ctx.globalAlpha = ta;
-        ctx.font = '600 13.5px ' + FONT;
-        var tw = Math.min(w - 40, ctx.measureText(toastMsg).width + 32);
-        var th = 36;
-        var tx = (w - tw) * 0.5;
-        var ty = safeTop + 88;
-        ctx.fillStyle = 'rgba(20, 16, 12, 0.86)';
-        roundRect(ctx, tx, ty, tw, th, 18);
-        ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(toastMsg, w * 0.5, ty + th * 0.5 + 0.5);
-        ctx.restore();
+      if (p.activeModal === 'levels') renderLevelsModal(ctx, p);
+      if (p.activeModal === 'styles') renderStylesModal(ctx, p);
+      if (toastMsg && p.now < toastUntil) {
+        ctx.globalAlpha = Math.min(1, (toastUntil - p.now) / 230);
+        ctx.font = '600 13px ' + FONT;
+        var tw = Math.min(w - 28, ctx.measureText(toastMsg).width + 34);
+        var ty = p.activeModal ? Math.max(p.safeTop + 15, h * .12) : dockY - edge < 44 ? top + 69 : hintY;
+        rect(ctx, (w - tw) / 2, ty - 17, tw, 34, 17, 'rgba(55,32,25,.94)');
+        label(ctx, toastMsg, w * .5, ty + 1, 13, cream, 600, 'center', tw - 22);
       }
+      ctx.restore();
+    }
+
+    function sheet(ctx, p, title, preferredH) {
+      var w = Math.min(p.width, 500);
+      var h = Math.min(p.height - p.safeTop - 8, preferredH + p.safeBottom);
+      var x = (p.width - w) / 2, y = p.height - h;
+      rect(ctx, 0, 0, p.width, p.height, 0, 'rgba(39,19,13,.49)');
+      addHit('close_modal', 0, 0, p.width, p.height);
+      rect(ctx, x, y, w, h + 32, 28, cream);
+      addHit('modal_body', x, y, w, h);
+      label(ctx, title, x + 20, y + 33, 20, ink, 800, 'left');
+      disk(ctx, x + w - 34, y + 32, 16, '#F2E6D6');
+      icon(ctx, 'close', x + w - 34, y + 32, 20);
+      addHit('close_modal', x + w - 56, y + 10, 44, 44);
+      return { x: x + 16, y: y + 65, w: w - 32, h: h - 65 - p.safeBottom, col: (w - 52) / 3 };
+    }
+
+    function selectedBorder(ctx, x, y, w, h) {
+      roundRect(ctx, x, y, w, h, 15);
+      ctx.strokeStyle = '#DD3947';
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      disk(ctx, x + w - 13, y + 13, 9.5, '#DD3947');
+      icon(ctx, 'check', x + w - 13, y + 13, 14, cream);
     }
 
     function renderLevelsModal(ctx, p) {
-      var w = p.width;
-      var h = p.height;
-      var safeBottom = p.safeBottom;
-
-      // Backdrop scrim (click outside to close)
-      ctx.save();
-      ctx.fillStyle = 'rgba(10, 8, 6, 0.62)';
-      ctx.fillRect(0, 0, w, h);
-      addHit('close_modal', 0, 0, w, h);
-
-      var sheetW = Math.min(w, 500);
-      var sheetX = Math.round((w - sheetW) * 0.5);
-      var sheetH = Math.min(h * 0.80, 560);
-      var sheetY = h - sheetH;
-      ctx.fillStyle = '#1E1A16';
-      roundRect(ctx, sheetX, sheetY, sheetW, sheetH + 24, 24);
-      ctx.fill();
-      // Swallow clicks inside sheet
-      addHit('modal_body', sheetX, sheetY, sheetW, sheetH);
-
-      // Header
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 18px ' + FONT;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('选择关卡 · 越往后越精彩', sheetX + 20, sheetY + 30);
-
-      // Close button
-      drawIconCircle(ctx, sheetX + sheetW - 32, sheetY + 30, 15, '✕', 'rgba(255,255,255,0.12)', '#FFFFFF');
-      addHit('close_modal', sheetX + sheetW - 50, sheetY + 12, 36, 36);
-
-      // 3x2 Grid of Level Cards
-      var pad = 16;
-      var gap = 11;
-      var cols = 3;
-      var rows = 2;
-      var gridTop = sheetY + 58;
-      var footerH = 66 + safeBottom;
-      var availH = sheetH - 58 - footerH;
-      var cardW = (sheetW - pad * 2 - gap * (cols - 1)) / cols;
-      var cardH = Math.min(182, (availH - gap * (rows - 1)) / rows);
-
-      var levels = p.levels;
-      for (var i = 0; i < levels.length; i++) {
-        var lvl = levels[i];
-        var col = i % cols;
-        var row = Math.floor(i / cols);
-        var cx = sheetX + pad + col * (cardW + gap);
-        var cy = gridTop + row * (cardH + gap);
-
-        var isCleared = !!p.clearedIds[lvl.id];
-        var isUnlocked = lvl.id <= p.unlockedMaxId || isCleared;
-        var isCurrent = !p.isCustom && p.currentLevel && p.currentLevel.id === lvl.id;
-
+      var box = sheet(ctx, p, '选择关卡', Math.min(536, 178 + p.width * .88));
+      var cw = box.col, ch = (box.h - 86) / 2;
+      for (var i = 0; i < p.levels.length; i++) {
+        var level = p.levels[i];
+        var x = box.x + (i % 3) * (cw + 10);
+        var y = box.y + Math.floor(i / 3) * (ch + 12);
+        var cleared = !!p.clearedIds[level.id];
+        var unlocked = level.id <= p.unlockedMaxId || cleared;
+        var current = !p.isCustom && p.currentLevel.id === level.id;
+        var thumb = p.thumbnails[level.id];
+        var ih = ch - 47;
         ctx.save();
-        roundRect(ctx, cx, cy, cardW, cardH, 14);
-        ctx.fillStyle = '#2C2621';
-        ctx.fill();
+        rect(ctx, x, y, cw, ch, 15, current ? '#FFE5DA' : '#F1E4D2');
         ctx.clip();
-
-        // Thumbnail preview: Crisp if cleared, mysterious 6x8 mosaic if not yet cleared!
-        var thumb = p.thumbnails[lvl.id];
         if (thumb) {
-          var srcCanvas = isCleared ? thumb.crisp : thumb.mosaic;
-          ctx.drawImage(srcCanvas, cx, cy, cardW, cardH - 36);
+          var image = cleared ? thumb.crisp : thumb.mosaic;
+          var zoom = Math.max(cw / image.width, ih / image.height);
+          ctx.drawImage(image, (image.width - cw / zoom) / 2, (image.height - ih / zoom) / 2,
+            cw / zoom, ih / zoom, x, y, cw, ih);
         }
-
-        // Subtle dark vignette over locked/mystery thumb
-        if (!isCleared) {
-          ctx.fillStyle = isUnlocked ? 'rgba(0,0,0,0.22)' : 'rgba(0,0,0,0.52)';
-          ctx.fillRect(cx, cy, cardW, cardH - 36);
+        if (!unlocked) {
+          rect(ctx, x, y, cw, ih, 0, 'rgba(32,18,13,.44)');
+          icon(ctx, 'lock', x + cw / 2, y + ih / 2, 23, cream);
         }
-
-        // Top-left tag badge
-        ctx.fillStyle = isCleared ? 'rgba(46, 196, 118, 0.92)' : lvl.accent;
-        roundRect(ctx, cx + 6, cy + 6, 54, 18, 9);
-        ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = '700 10px ' + FONT;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(isCleared ? '✓ 已切出' : lvl.tag, cx + 33, cy + 15.5);
-
-        // Lock indicator or Mystery icon
-        if (!isUnlocked) {
-          ctx.fillStyle = 'rgba(0,0,0,0.58)';
-          ctx.beginPath();
-          ctx.arc(cx + cardW * 0.5, cy + (cardH - 36) * 0.52, 18, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#FFD666';
-          ctx.font = '700 15px ' + FONT;
-          ctx.fillText('🔓', cx + cardW * 0.5, cy + (cardH - 36) * 0.52);
-        } else if (!isCleared) {
-          ctx.fillStyle = 'rgba(255,255,255,0.86)';
-          ctx.font = '800 22px ' + FONT;
-          ctx.fillText('?', cx + cardW * 0.5, cy + (cardH - 36) * 0.54);
-        }
-
-        // Bottom caption bar
-        ctx.fillStyle = '#25201C';
-        ctx.fillRect(cx, cy + cardH - 36, cardW, 36);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = '700 12px ' + FONT;
-        ctx.textAlign = 'center';
-        ctx.fillText('第' + lvl.id + '关 ' + lvl.title, cx + cardW * 0.5, cy + cardH - 22);
-        ctx.fillStyle = isUnlocked ? 'rgba(255,255,255,0.55)' : '#FFD666';
-        ctx.font = '500 10px ' + FONT;
-        var subTxt = isUnlocked
-          ? (Math.pow(2, lvl.targetLevel) + '×' + Math.pow(2, lvl.targetLevel) + ' 像素')
-          : '点此抢先解锁';
-        ctx.fillText(subTxt, cx + cardW * 0.5, cy + cardH - 8);
+        var caption = '第 ' + level.id + ' 关' + (cleared ? ' · 已完成' : unlocked ? '' : ' · 解锁');
+        label(ctx, level.title, x + cw / 2, y + ih + 14, 13, ink, 700);
+        label(ctx, caption, x + cw / 2, y + ih + 33, 11, current ? berry : muted);
         ctx.restore();
-
-        // Highlight border for active level
-        if (isCurrent) {
-          ctx.strokeStyle = '#FF8A3D';
-          ctx.lineWidth = 2.5;
-          roundRect(ctx, cx, cy, cardW, cardH, 14);
-          ctx.stroke();
-        }
-
-        addHit('select_level', cx, cy, cardW, cardH, { levelId: lvl.id, unlocked: isUnlocked });
+        if (current) selectedBorder(ctx, x, y, cw, ch);
+        addHit('select_level', x, y, cw, ch, { levelId: level.id, unlocked: unlocked });
       }
-
-      // Bottom Custom Upload CTA inside Levels Modal
-      var ctaY = h - safeBottom - 54;
-      var ctaW = sheetW - pad * 2;
-      var ctaGrad = ctx.createLinearGradient(sheetX + pad, ctaY, sheetX + pad + ctaW, ctaY + 44);
-      ctaGrad.addColorStop(0, '#FF9A3C');
-      ctaGrad.addColorStop(1, '#FF4D6D');
-      drawPillButton(ctx, sheetX + pad, ctaY, ctaW, 44, {
-        bg: ctaGrad,
-        label: '📷 上传相册 / 本地照片自定义切豆',
-        fontSize: 14,
-        radius: 22
-      });
-      addHit('upload_photo', sheetX + pad, ctaY, ctaW, 44);
-
-      ctx.restore();
+      var ctaY = box.y + box.h - 58;
+      action(ctx, box.x, ctaY, box.w, 50, '上传自己的照片', 'photo', false);
+      addHit('upload_photo', box.x, ctaY, box.w, 50);
     }
 
     function renderStylesModal(ctx, p) {
-      var w = p.width;
-      var h = p.height;
-      var safeBottom = p.safeBottom;
-
-      ctx.save();
-      ctx.fillStyle = 'rgba(10, 8, 6, 0.62)';
-      ctx.fillRect(0, 0, w, h);
-      addHit('close_modal', 0, 0, w, h);
-
-      var sheetW = Math.min(w, 500);
-      var sheetX = Math.round((w - sheetW) * 0.5);
-      var sheetH = Math.min(h * 0.64, 410) + safeBottom;
-      var sheetY = h - sheetH;
-      ctx.fillStyle = '#1E1A16';
-      roundRect(ctx, sheetX, sheetY, sheetW, sheetH + 24, 24);
-      ctx.fill();
-      addHit('modal_body', sheetX, sheetY, sheetW, sheetH);
-
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 18px ' + FONT;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('刀具与案板装扮', sheetX + 20, sheetY + 30);
-
-      drawIconCircle(ctx, sheetX + sheetW - 32, sheetY + 30, 15, '✕', 'rgba(255,255,255,0.12)', '#FFFFFF');
-      addHit('close_modal', sheetX + sheetW - 50, sheetY + 12, 36, 36);
-
-      var pad = 18;
-      var gap = 10;
-
-      // Section 1: Knife Skins
-      ctx.fillStyle = 'rgba(255,255,255,0.70)';
-      ctx.font = '600 13px ' + FONT;
-      ctx.fillText('切豆刀具', sheetX + pad, sheetY + 66);
-
-      var kW = (sheetW - pad * 2 - gap * 2) / 3;
-      var kH = 106;
-      var kY = sheetY + 84;
+      var box = sheet(ctx, p, '刀具与案板', 363);
+      var cw = box.col;
+      label(ctx, '切豆刀具', box.x + 2, box.y + 9, 14, muted, 600, 'left');
+      label(ctx, '案板材质', box.x + 2, box.y + 152, 14, muted, 600, 'left');
       for (var i = 0; i < p.knifeSkins.length; i++) {
-        var sk = p.knifeSkins[i];
-        var kx = sheetX + pad + i * (kW + gap);
-        var selected = p.currentSkin.id === sk.id;
-        var owned = sk.free || !!p.unlockedSkins[sk.id];
-
-        ctx.fillStyle = selected ? '#362D24' : '#2A241E';
-        roundRect(ctx, kx, kY, kW, kH, 14);
-        ctx.fill();
-        if (selected) {
-          ctx.strokeStyle = '#FF8A3D';
-          ctx.lineWidth = 2.2;
-          ctx.stroke();
-        }
-
-        // Miniature realistic forged chef knife preview!
+        var skin = p.knifeSkins[i];
+        var x = box.x + i * (cw + 10);
+        var y = box.y + 27;
+        var active = p.currentSkin.id === skin.id;
+        var owned = skin.free || !!p.unlockedSkins[skin.id];
+        rect(ctx, x, y, cw, 103, 15, active ? '#FFE5DA' : '#F0E3D3');
         ctx.save();
-        ctx.translate(kx + kW * 0.42, kY + 40);
-        ctx.rotate(-0.12);
-        Renderer.drawChefKnifeVisual(ctx, kW * 0.52, 18, sk, 0.45, 0, true);
+        ctx.translate(x + cw * .39, y + 39);
+        ctx.rotate(-.24);
+        Renderer.drawChefKnifeVisual(ctx, cw * .49, cw * .13, skin, .38, 0, true);
         ctx.restore();
-
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = '700 12.5px ' + FONT;
-        ctx.textAlign = 'center';
-        ctx.fillText(sk.name, kx + kW * 0.5, kY + 66);
-
-        ctx.fillStyle = selected ? '#FF9A3C' : owned ? 'rgba(255,255,255,0.55)' : '#FFD666';
-        ctx.font = '600 11px ' + FONT;
-        ctx.fillText(selected ? '使用中' : owned ? '点击切换' : '点此解锁', kx + kW * 0.5, kY + 87);
-
-        addHit('select_skin', kx, kY, kW, kH, { skinId: sk.id, owned: owned });
+        label(ctx, skin.name, x + cw / 2, y + 65, 12.5, ink, 700);
+        label(ctx, active ? '使用中' : owned ? '点击切换' : '点击解锁', x + cw / 2, y + 85, 11, active ? berry : muted);
+        if (active) selectedBorder(ctx, x, y, cw, 103);
+        addHit('select_skin', x, y, cw, 103, { skinId: skin.id, owned: owned });
       }
-
-      // Section 2: Board Themes
-      var bLabelY = kY + kH + 28;
-      ctx.fillStyle = 'rgba(255,255,255,0.70)';
-      ctx.font = '600 13px ' + FONT;
-      ctx.textAlign = 'left';
-      ctx.fillText('案板材质', sheetX + pad, bLabelY);
-
-      var bY = bLabelY + 18;
-      var bH = 92;
       for (var j = 0; j < p.boardThemes.length; j++) {
         var th = p.boardThemes[j];
-        var tx = sheetX + pad + j * (kW + gap);
-        var thSelected = p.currentTheme.id === th.id;
-
-        ctx.fillStyle = thSelected ? '#362D24' : '#2A241E';
-        roundRect(ctx, tx, bY, kW, bH, 14);
-        ctx.fill();
-        if (thSelected) {
-          ctx.strokeStyle = '#FF8A3D';
-          ctx.lineWidth = 2.2;
-          ctx.stroke();
+        var tx = box.x + j * (cw + 10);
+        var ty = box.y + 172;
+        var selected = p.currentTheme.id === th.id;
+        rect(ctx, tx, ty, cw, 96, 15, selected ? '#FFE5DA' : '#F0E3D3');
+        var sample = ctx.createLinearGradient(tx, ty, tx + cw, ty + 54);
+        sample.addColorStop(0, th.baseLight);
+        sample.addColorStop(1, th.baseDark);
+        ctx.save();
+        rect(ctx, tx + 11, ty + 11, cw - 22, 50, 10, sample);
+        ctx.clip();
+        for (var k = 0; k < 15; k++) {
+          var u = tx + k * cw / 15;
+          ctx.strokeStyle = th.grainColor;
+          ctx.lineWidth = 1.5;
+          line(ctx, [u, ty, u + 2, ty + 22, u - 1, ty + 41, u + 2, ty + 65]);
         }
-
-        // Swatch circle
-        var swGrad = ctx.createLinearGradient(tx + kW * 0.5 - 18, bY + 12, tx + kW * 0.5 + 18, bY + 48);
-        swGrad.addColorStop(0, th.baseLight);
-        swGrad.addColorStop(1, th.baseDark);
-        ctx.fillStyle = swGrad;
-        ctx.beginPath();
-        ctx.arc(tx + kW * 0.5, bY + 32, 18, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = '700 12.5px ' + FONT;
-        ctx.textAlign = 'center';
-        ctx.fillText(th.name, tx + kW * 0.5, bY + 70);
-
-        addHit('select_theme', tx, bY, kW, bH, { themeId: th.id });
+        ctx.restore();
+        label(ctx, th.name, tx + cw / 2, ty + 78, 12.5, ink);
+        if (selected) selectedBorder(ctx, tx, ty, cw, 96);
+        addHit('select_theme', tx, ty, cw, 96, { themeId: th.id });
       }
-
-      ctx.restore();
     }
 
-    return {
-      render: render,
-      hitTest: hitTest,
-      showToast: showToast
-    };
+    function dockBounds(height, safeBottom) {
+      var h = height < 620 ? 70 : 78;
+      return { h: h, y: height - safeBottom - h - (height < 620 ? 2 : 10) };
+    }
+
+    return { render: render, hitTest: hitTest, showToast: showToast, dockBounds: dockBounds };
   }
 
-  return {
-    createUI: createUI
-  };
+  return { createUI: createUI };
 });

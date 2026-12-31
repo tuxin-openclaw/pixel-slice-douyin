@@ -62,6 +62,7 @@
     var safeBottom = sys.safeBottom;
 
     var slabRect = { x: 0, y: 0, w: 0, h: 0 };
+    var dock;
 
     function resize() {
       sys = Platform.getSystemInfo();
@@ -79,9 +80,10 @@
       }
 
       // Compute generous centered 3:4 / 4:5 portrait slab that adapts smoothly to any viewport (mobile or desktop!)
-      var topReserve = safeTop + 120;
-      var botReserve = safeBottom + 114;
-      var availH = Math.max(200, height - topReserve - botReserve);
+      var topReserve = safeTop + 124;
+      dock = ui.dockBounds(height, safeBottom);
+      var botReserve = height - dock.y + (height < 620 ? 52 : 70);
+      var availH = Math.max(138, height - topReserve - botReserve);
       var maxSlabW = Math.min(width - 36, 520);
       var slabAspect = 0.78;
 
@@ -481,11 +483,6 @@
             }
             return;
           }
-          if (hit.id === 'peek_hd') {
-            pointerMode = 'peek_btn';
-            isPeekingHD = true;
-            return;
-          }
           pointerMode = 'ui';
           executeUIAction(hit);
           return;
@@ -687,8 +684,9 @@
 
       var showGuide =
         !activeModal &&
+        !isHoldingRapid &&
         !engine.state.completed &&
-        (engine.state.totalCutsDone === 0 || now - lastUserActionAt > 2600);
+        (engine.state.totalCutsDone === 0 || now - Math.max(lastUserActionAt, engine.state.lastCutAt) > 2600);
 
       renderer.render(ctx, {
         width: width,
@@ -698,6 +696,7 @@
         theme: getTheme(),
         skin: getSkin(),
         slabRect: slabRect,
+        dock: dock,
         engine: engine,
         integral: currentIntegral,
         swipeTrail: swipeTrail,
@@ -712,6 +711,9 @@
         height: height,
         safeTop: safeTop,
         safeBottom: safeBottom,
+        slabRect: slabRect,
+        dock: dock,
+        showGuide: showGuide,
         now: now,
         engine: engine,
         currentLevel: Levels.LEVELS[currentLevelIndex],

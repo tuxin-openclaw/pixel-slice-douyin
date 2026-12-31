@@ -36,235 +36,85 @@
     ctx.closePath();
   }
 
-  /**
-   * Draws a realistic 3D forged chef's knife (Santoku / Gyuto silhouette with
-   * curved tip, brushed metal sheen, honed razor bevel, Granton dimples,
-   * steel bolster, ergonomic contoured handle, and 3 gleaming rivets).
-   * Local coords: cutting edge sits on y = 0, blade spine rises toward -y,
-   * pointed tip is at -bladeLen*0.5, heel & bolster & handle extend toward +x.
-   */
-  function drawChefKnifeVisual(ctx, bladeLen, bh, skin, glintFrac, lift, isMini, compact) {
-    var halfB = bladeLen * 0.5;
-    var tipX = -halfB;
-    var heelX = halfB;
-    var bolsterW = isMini ? Math.max(4, bh * 0.34) : clamp(bh * 0.30, 12, 18);
-    var handleLen = isMini ? bladeLen * 0.44 : compact ? clamp(bladeLen * .115, 25, 56) : clamp(bh * 2.35, 92, 126);
-    var handleH = bh * 0.46;
-    var handleTopY = -bh * 0.88;
+  // The photograph includes a transparent margin. Cache the working strip
+  // at 2x game resolution and use the real cutting edge as the motion pivot.
+  var knifePhoto;
+  var knifeSprites = {};
+  function prepareKnife() {
+    Platform.loadImage('assets/chef-knife.png').then(function (image) {
+      knifePhoto = image;
+    }).catch(function () {
+      // Cuts still work if the optional knife image fails to load.
+    });
+  }
 
-    function traceBladePath() {
-      ctx.beginPath();
-      // Start at razor heel
-      ctx.moveTo(heelX, 0);
-      // Straight razor cutting edge curving smoothly up to the tip
-      ctx.lineTo(tipX + bladeLen * 0.24, 0);
-      ctx.quadraticCurveTo(tipX + bladeLen * 0.06, -bh * 0.02, tipX, -bh * 0.22);
-      // Classic curved Santoku / Chef drop-point spine
-      ctx.bezierCurveTo(
-        tipX + bladeLen * 0.04, -bh * 0.72,
-        tipX + bladeLen * 0.14, -bh * 1.0,
-        tipX + bladeLen * 0.28, -bh * 1.0
-      );
-      // Rigid brushed spine back to bolster
-      ctx.lineTo(heelX + 2, -bh * 0.92);
-      // Curved choil down to heel
-      ctx.lineTo(heelX + 2, -bh * 0.26);
-      ctx.quadraticCurveTo(heelX + 2, -bh * 0.04, heelX, 0);
-      ctx.closePath();
+  function knifeSprite(skin) {
+    if (knifeSprites[skin.id]) return knifeSprites[skin.id];
+    var c = Platform.createOffscreenCanvas(1086, 178);
+    var g = c.getContext('2d');
+    g.drawImage(knifePhoto, 0, 208, 2172, 356, 0, 0, c.width, c.height);
+    if (skin.id !== 'steel') {
+      // Colour the existing steel reflections without flattening their texture.
+      var pixels = g.getImageData(0, 0, c.width, c.height);
+      var d = pixels.data;
+      for (var i = 0; i < d.length; i += 4) {
+        if (!d[i + 3]) continue;
+        var x = (i / 4) % c.width;
+        var value = d[i + 1] / 255;
+        if (skin.id === 'gold') {
+          d[i] = d[i] * 1.15 + 17;
+          d[i + 1] *= .83 + .08 * value;
+          d[i + 2] *= .3 + .36 * value * value;
+        } else {
+          var blend = Math.min(1, x / 650);
+          d[i] *= .30 + .56 * blend;
+          d[i + 1] *= 1.19 - .64 * blend;
+          d[i + 2] = d[i + 2] * 1.19 + 23;
+        }
+      }
+      g.putImageData(pixels, 0, 0);
     }
+    knifeSprites[skin.id] = c;
+    return c;
+  }
 
-    function traceHandlePath() {
-      var hx0 = heelX + bolsterW - 1;
-      var hx1 = hx0 + handleLen;
-      var hyMid = handleTopY + handleH * 0.5;
-      ctx.beginPath();
-      ctx.moveTo(hx0, handleTopY + 1);
-      // Top ergonomic arch
-      ctx.bezierCurveTo(
-        hx0 + handleLen * 0.32, handleTopY - handleH * 0.14,
-        hx0 + handleLen * 0.74, handleTopY - handleH * 0.10,
-        hx1 - 4, handleTopY + 1
-      );
-      // Rounded pommel cap
-      ctx.quadraticCurveTo(hx1 + 4, hyMid, hx1 - 2, handleTopY + handleH + 2);
-      // Bottom finger-grip contour
-      ctx.bezierCurveTo(
-        hx0 + handleLen * 0.76, handleTopY + handleH + handleH * 0.18,
-        hx0 + handleLen * 0.34, handleTopY + handleH * 0.88,
-        hx0, handleTopY + handleH - 1
-      );
-      ctx.closePath();
-    }
-
-    // 1. Dynamic height-aware cast shadow onto cutting board & jelly
+  function drawChefKnifeVisual(ctx, bladeLen, bh, skin, glintFrac, lift, isMini) {
+    if (!knifePhoto) return;
+    var sprite = knifeSprite(skin);
+    var left = -bladeLen * .5;
+    ctx.save();
     if (!isMini) {
-      var shOffX = 4 + lift * 16;
-      var shOffY = 6 + lift * 22;
-      var shAlpha = clamp(0.34 - lift * 0.16, 0.12, 0.36);
+      ctx.shadowColor = 'rgba(41,21,11,' + (.36 - lift * .14) + ')';
+      ctx.shadowBlur = 4 + 12 * lift;
+      ctx.shadowOffsetY = 4 + 12 * lift;
+      ctx.shadowOffsetX = 2 + 5 * lift;
+    }
+    ctx.drawImage(sprite, left, -bh * 1.067, bladeLen * 1.72, bh * 1.106);
+    ctx.restore();
+    // A narrow rolling reflection driven by the blade's pitch.
+    if (!isMini) {
       ctx.save();
-      ctx.translate(shOffX, shOffY);
-      ctx.fillStyle = 'rgba(20, 10, 4, ' + shAlpha.toFixed(3) + ')';
-      traceBladePath();
-      ctx.fill();
-      traceHandlePath();
-      ctx.fill();
-      ctx.fillRect(heelX, handleTopY, bolsterW + 1, handleH);
+      ctx.beginPath();
+      ctx.moveTo(left + bladeLen * .13, -bh * .88);
+      ctx.lineTo(left + bladeLen * .975, -bh * .942);
+      ctx.lineTo(left + bladeLen * .975, -bh * .03);
+      ctx.lineTo(left + bladeLen * .13, -bh * .089);
+      ctx.closePath();
+      ctx.clip();
+      var u = left + bladeLen * (.05 + glintFrac);
+      var flash = ctx.createLinearGradient(u - bh, -bh, u + bh * .5, 0);
+      flash.addColorStop(0, 'rgba(255,255,255,0)');
+      flash.addColorStop(.45, 'rgba(255,255,255,.28)');
+      flash.addColorStop(.54, 'rgba(255,255,255,.33)');
+      flash.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = flash;
+      ctx.fillRect(left, -bh, bladeLen, bh);
       ctx.restore();
     }
-
-    // 2. Forged Steel Blade Body
-    ctx.save();
-    traceBladePath();
-    var bladeGrad = ctx.createLinearGradient(0, -bh, 0, 0);
-    bladeGrad.addColorStop(0.0, skin.spineColor);
-    bladeGrad.addColorStop(0.14, skin.bodyTop);
-    bladeGrad.addColorStop(0.54, skin.bodyMid);
-    bladeGrad.addColorStop(0.76, skin.bodyBot);
-    bladeGrad.addColorStop(0.84, skin.bodyTop);
-    bladeGrad.addColorStop(1.0, skin.edgeGlow);
-    ctx.fillStyle = bladeGrad;
-    ctx.fill();
-
-    // Clip inside blade for realistic specular & details
-    ctx.clip();
-
-    // Subtle brushed steel horizontal grain lines
-    if (!isMini) {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-      ctx.lineWidth = 0.8;
-      ctx.beginPath();
-      for (var gy = -bh * 0.85; gy < -bh * 0.25; gy += 3.5) {
-        ctx.moveTo(tipX, gy);
-        ctx.lineTo(heelX, gy);
-      }
-      ctx.stroke();
-
-      // Honed lower bevel crease (开刃倒角光带)
-      var bevelGrad = ctx.createLinearGradient(0, -bh * 0.26, 0, 0);
-      bevelGrad.addColorStop(0, 'rgba(255,255,255,0.06)');
-      bevelGrad.addColorStop(0.45, 'rgba(255,255,255,0.48)');
-      bevelGrad.addColorStop(1, skin.edgeGlow);
-      ctx.fillStyle = bevelGrad;
-      ctx.fillRect(tipX, -bh * 0.24, bladeLen + 8, bh * 0.24);
-
-      // Subtle Granton dimples (主厨刀防粘气槽) along the blade
-      var dimpleCount = 7;
-      var dStart = tipX + bladeLen * 0.22;
-      var dSpan = bladeLen * 0.64;
-      for (var d = 0; d < dimpleCount; d++) {
-        var dx = dStart + (d / (dimpleCount - 1)) * dSpan;
-        var dy = -bh * 0.34;
-        ctx.fillStyle = 'rgba(30, 38, 50, 0.13)';
-        ctx.beginPath();
-        ctx.ellipse(dx, dy, 3.2, 6.2, 0.12, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
-        ctx.beginPath();
-        ctx.ellipse(dx - 0.8, dy - 0.8, 1.5, 4.2, 0.12, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // Animated diagonal metallic light sweep across polished steel
-    var gxPos = tipX + bladeLen * clamp(glintFrac, 0, 1);
-    var glintW = isMini ? 22 : 76;
-    var glintGrad = ctx.createLinearGradient(gxPos - glintW, -bh, gxPos + glintW, 0);
-    glintGrad.addColorStop(0, 'rgba(255,255,255,0)');
-    glintGrad.addColorStop(0.45, 'rgba(255,255,255,0.68)');
-    glintGrad.addColorStop(0.55, 'rgba(255,255,255,0.75)');
-    glintGrad.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = glintGrad;
-    ctx.fillRect(tipX - 20, -bh - 4, bladeLen + 40, bh + 8);
-
-    // Thick polished top spine highlight
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-    ctx.lineWidth = isMini ? 1.0 : 2.2;
-    ctx.beginPath();
-    ctx.moveTo(tipX + bladeLen * 0.26, -bh * 0.99);
-    ctx.lineTo(heelX + 2, -bh * 0.91);
-    ctx.stroke();
-
-    // Razor-sharp glowing cutting edge
-    ctx.strokeStyle = skin.edgeGlow;
-    ctx.lineWidth = isMini ? 1.2 : 2.4;
-    ctx.beginPath();
-    ctx.moveTo(heelX, -0.6);
-    ctx.lineTo(tipX + bladeLen * 0.24, -0.6);
-    ctx.quadraticCurveTo(tipX + bladeLen * 0.06, -bh * 0.03, tipX + 1, -bh * 0.22);
-    ctx.stroke();
-    ctx.restore();
-
-    // Crisp subtle blade silhouette edge
-    ctx.save();
-    traceBladePath();
-    ctx.strokeStyle = 'rgba(20, 26, 34, 0.32)';
-    ctx.lineWidth = isMini ? 0.7 : 1.1;
-    ctx.stroke();
-    ctx.restore();
-
-    // 3. Forged Cylindrical Bolster (护手钢环)
-    ctx.save();
-    var bGrad = ctx.createLinearGradient(0, handleTopY - 2, 0, handleTopY + handleH + 2);
-    bGrad.addColorStop(0, skin.bolsterTop || skin.bodyTop);
-    bGrad.addColorStop(0.35, '#FFFFFF');
-    bGrad.addColorStop(0.75, skin.bodyMid);
-    bGrad.addColorStop(1, skin.bolsterBot || skin.bodyBot);
-    ctx.fillStyle = bGrad;
-    roundRectPath(ctx, heelX - 1, handleTopY - 1, bolsterW + 1, handleH + 2, 3);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.28)';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-    ctx.restore();
-
-    // 4. Ergonomic Contoured Handle (弧形木/碳纤刀柄)
-    ctx.save();
-    traceHandlePath();
-    var hGrad = ctx.createLinearGradient(0, handleTopY, 0, handleTopY + handleH + 4);
-    hGrad.addColorStop(0, skin.handleTop || '#3E3835');
-    hGrad.addColorStop(0.28, skin.handleMid || '#25211F');
-    hGrad.addColorStop(1, skin.handleBot || '#110F0E');
-    ctx.fillStyle = hGrad;
-    ctx.fill();
-
-    // Soft glossy handle ridge along upper contour
-    ctx.clip();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
-    ctx.fillRect(heelX + bolsterW, handleTopY, handleLen, handleH * 0.28);
-    ctx.restore();
-
-    ctx.save();
-    traceHandlePath();
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.42)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    // 5. Three Gleaming Metallic Rivets (三颗金属铆钉)
-    var rivetR = isMini ? 1.5 : clamp(handleH * 0.15, 2.5, 4.0);
-    var hxStart = heelX + bolsterW;
-    var rY = handleTopY + handleH * 0.50;
-    var rivetFracs = [0.22, 0.50, 0.78];
-    for (var ri = 0; ri < rivetFracs.length; ri++) {
-      var rx = hxStart + handleLen * rivetFracs[ri];
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-      ctx.beginPath();
-      ctx.arc(rx, rY, rivetR + 0.8, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = skin.rivetColor || '#DCE3EA';
-      ctx.beginPath();
-      ctx.arc(rx, rY, rivetR, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-      ctx.beginPath();
-      ctx.arc(rx - rivetR * 0.28, rY - rivetR * 0.28, rivetR * 0.36, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
   }
 
   function createRenderer() {
+    prepareKnife();
     var woodBgCanvas = null;
     var woodThemeId = null;
     var woodW = 0;
@@ -413,7 +263,7 @@
           ctx.stroke();
         }
       } else {
-        var plankCount = Math.max(7, Math.round(w / 62));
+        var plankCount = Math.max(5, Math.round(w / 80));
         var plankW = w / plankCount;
         var s = 1337;
         function rand() {
@@ -435,13 +285,13 @@
         }
 
         var lineCount = Math.min(520, Math.floor(w * 0.42));
-        ctx.globalAlpha = .46;
+        ctx.globalAlpha = .34;
         for (var i = 0; i < lineCount; i++) {
           var gx = rand() * w;
           var lw = 0.5 + rand() * 1.6;
           ctx.beginPath();
           ctx.moveTo(gx, 0);
-          var waveAmp = 0.8 + rand() * 2.2;
+          var waveAmp = 1.4 + rand() * 4.2;
           var waveFreq = 0.004 + rand() * 0.008;
           var phase = rand() * Math.PI * 2;
           for (var gy = 48; gy <= h + 48; gy += 48) {
@@ -463,6 +313,20 @@
       lightGrad.addColorStop(1, theme.vignette);
       ctx.fillStyle = lightGrad;
       ctx.fillRect(0, 0, w, h);
+
+      // On wide screens, keep the game on one continuous, centred board.
+      if (w > 620) {
+        var inset = (w - 580) / 2;
+        var shade = ctx.createLinearGradient(0, 0, inset, 0);
+        shade.addColorStop(0, 'rgba(59,29,17,.14)');
+        shade.addColorStop(.91, 'rgba(59,29,17,.18)');
+        shade.addColorStop(1, 'rgba(59,29,17,.30)');
+        ctx.fillStyle = shade;
+        ctx.fillRect(0, 0, inset, h);
+        ctx.translate(w, 0);
+        ctx.scale(-1, 1);
+        ctx.fillRect(0, 0, inset, h);
+      }
 
       ctx.restore();
     }
@@ -788,24 +652,40 @@
       ctx.restore();
     }
 
-    function drawKnifeBlade(ctx, cut, rect, skin, now) {
+    function drawKnifeBlade(ctx, cut, rect, skin, now, dock) {
       var t = (now - cut.time) / cut.bladeDuration;
       if (t < 0 || t >= 1) return;
       var vertical = cut.axis === 'v';
       var length = vertical ? rect.h : rect.w;
-      var lift = 1 - smooth(t / .24) + smooth((t - .43) / .57);
-      var shift = (t - .4) * cut.dir * 26;
-      var height = cut.pressMs ? clamp(rect.w * .10, 25, 39) : 14;
-      var angle = (t - .36) * .12 * cut.dir * lift;
+      var rise = smooth((t - .52) / .48);
+      var lift = 1 - smooth(t / .29) + rise;
+      var advance = smooth((t - .11) / .54);
+      // Preserve the photographic blade-to-handle ratio. Limit travel before
+      // the grip reaches the controls, including on short screens.
+      var blade = length * .55;
+      var start = cut.pressMs ? -.235 : -.085;
+      var end = cut.pressMs ? .17 : .08;
+      if (vertical && dock) end = Math.min(end, (dock.y - rect.y - 14 - blade * 1.22) / length - .5);
+      var travel = lerp(start, end, cut.dir > 0 ? advance : 1 - advance);
       ctx.save();
       ctx.translate(rect.x + (vertical ? cut.pos : .5) * rect.w,
         rect.y + (vertical ? .5 : cut.pos) * rect.h);
       if (vertical) ctx.rotate(Math.PI / 2);
-      ctx.translate(shift - cut.dir * 5, -lift * 12 + (1 - lift) * 3);
-      ctx.rotate(angle);
-      ctx.scale(cut.dir, .41 + .59 * lift);
-      ctx.globalAlpha = (1 - smooth((t - .54) / .46)) * (cut.pressMs ? 1 : .72);
-      drawChefKnifeVisual(ctx, length + 18, height, skin, t, lift, false, true);
+      // Translate the heel toward the far edge, then lift the knife away.
+      // A return stroke pulls the same blade back without flipping the handle.
+      ctx.translate(travel * length, 2 - lift * 18);
+      ctx.rotate(-.085 * lift + .18 * rise);
+      ctx.globalAlpha = 1 - smooth((t - .66) / .34);
+      drawChefKnifeVisual(ctx, blade, blade * (.215 + .04 * lift), skin, t, lift, false);
+      ctx.restore();
+    }
+
+    function drawRestingKnife(ctx, rect, skin, now) {
+      var blade = rect.w * .33;
+      ctx.save();
+      ctx.translate(rect.x + rect.w * .626, rect.y + rect.h * .917);
+      ctx.rotate(.46);
+      drawChefKnifeVisual(ctx, blade, blade * .255, skin, .46 + .34 * Math.sin(now * .0015), .31, false);
       ctx.restore();
     }
 
@@ -947,17 +827,18 @@
       if (st.completed) drawReveal(ctx, slabRect, integral.hdCanvas, hdRevealAlpha, params.autoReveal);
       ctx.restore();
 
-      // 3. Subtle dotted cut guide & animated onboarding gesture
+      // Subtle dotted cut guide & animated onboarding gesture
       if (showGuide && !st.completed && !isHoldingRapid) {
         var guide = engine.getNextGuide();
         if (guide) {
-          drawCutGuide(ctx, guide, slabRect, now, st.totalCutsDone === 0, h);
+          drawCutGuide(ctx, guide, slabRect, now, st.totalCutsDone === 0);
         }
       }
 
-      // Leave the whole surface visible between cuts.
+      // Show the chosen knife while the first stroke is being demonstrated.
       var activeBladeCut = st.activeCuts[st.activeCuts.length - 1];
-      if (activeBladeCut) drawKnifeBlade(ctx, activeBladeCut, slabRect, skin, now);
+      if (activeBladeCut) drawKnifeBlade(ctx, activeBladeCut, slabRect, skin, now, params.dock);
+      else if (st.totalCutsDone === 0 && !isHoldingRapid) drawRestingKnife(ctx, slabRect, skin, now);
 
       // 5. Finger swipe metallic trail
       if (swipeTrail && swipeTrail.length > 1) {
@@ -1040,7 +921,7 @@
       ctx.restore();
     }
 
-    function drawCutGuide(ctx, guide, slabRect, now, showHand, height) {
+    function drawCutGuide(ctx, guide, slabRect, now, showHand) {
       var pulse = .52 + Math.sin(now * .004) * .14;
       ctx.save();
       ctx.strokeStyle = 'rgba(255, 255, 255, ' + pulse.toFixed(3) + ')';
@@ -1074,7 +955,6 @@
         if (guide.axis === 'h') py = gy0;
         if (guide.axis === 'v') px = gx0;
 
-        ctx.globalAlpha = .94;
         ctx.save();
         ctx.globalAlpha = alpha * .92;
         ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
@@ -1091,21 +971,6 @@
         ctx.stroke();
 
         ctx.restore();
-        var pillW = 218;
-        var pillH = 34;
-        var pillX = slabRect.x + (slabRect.w - pillW) * 0.5;
-        var pillY = slabRect.y + slabRect.h + 25;
-        if (pillY + pillH > height - 90) {
-          pillY = slabRect.y + slabRect.h * .76;
-        }
-        ctx.fillStyle = 'rgba(24, 18, 12, 0.66)';
-        roundRectPath(ctx, pillX, pillY, pillW, pillH, 17);
-        ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = '600 13px "PingFang SC", "Microsoft YaHei", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('横划 / 竖划切开 · 长按极速连切', pillX + pillW * 0.5, pillY + pillH * 0.5);
       }
 
       ctx.restore();
@@ -1113,8 +978,6 @@
 
     return {
       render: render,
-      roundRectPath: roundRectPath,
-      drawChefKnifeVisual: drawChefKnifeVisual,
       pokeJelly: pokeJelly,
       spawnCutSparks: spawnCutSparks,
       spawnCompletionConfetti: spawnCompletionConfetti,

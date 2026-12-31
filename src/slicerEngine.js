@@ -30,7 +30,6 @@
       completed: false,
       completedAt: 0,
       preferredAxis: 'h',
-      autoCursor: 0,
       combo: 0,
       lastCutAt: 0,
       activeCuts: [], // Active blade + physical half-separation animations
@@ -43,14 +42,13 @@
         state.maxLevel = newMaxLevel;
       }
       var targetPerAxis = Math.pow(2, state.maxLevel);
-      state.cols = [{ a: 0, b: 1, level: 0, birth: 0 }];
-      state.rows = [{ a: 0, b: 1, level: 0, birth: 0 }];
+      state.cols = [{ a: 0, b: 1, level: 0 }];
+      state.rows = [{ a: 0, b: 1, level: 0 }];
       state.totalCutsDone = 0;
       state.totalCutsTarget = (targetPerAxis - 1) * 2;
       state.completed = false;
       state.completedAt = 0;
       state.preferredAxis = 'v'; // First cut vertical or horizontal — freely overridden by swipe
-      state.autoCursor = 0;
       state.combo = 0;
       state.lastCutAt = 0;
       state.activeCuts = [];
@@ -194,8 +192,8 @@
       list.splice(
         targetIdx,
         1,
-        { a: item.a, b: mid, level: nextLvl, birth: now },
-        { a: mid, b: item.b, level: nextLvl, birth: now }
+        { a: item.a, b: mid, level: nextLvl },
+        { a: mid, b: item.b, level: nextLvl }
       );
 
       state.totalCutsDone++;
@@ -388,10 +386,6 @@
       return { intervalMs: 26, batch: 4 }; // Level 6 (64->128): 16 razor-crisp waves per axis
     }
 
-    function getHoldIntervalMs() {
-      return getHoldStepConfig().intervalMs;
-    }
-
     /**
      * Perceptual clarity progress in [0, 1] combining log-density & linear cut ratio
      * so early cuts feel meaningfully rewarding and final cut hits exact 1.0.
@@ -426,7 +420,6 @@
       update: update,
       getSuggestedAxis: getSuggestedAxis,
       getNextGuide: getNextGuide,
-      getHoldIntervalMs: getHoldIntervalMs,
       getHoldStepConfig: getHoldStepConfig,
       getProgress: getProgress,
       getResolutionLabel: getResolutionLabel,

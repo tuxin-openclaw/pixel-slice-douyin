@@ -80,17 +80,6 @@
       name: '精钢主厨刀',
       desc: '德系锻钢 · 黑檀铆钉柄',
       free: true,
-      spineColor: '#BAC3CD',
-      bodyTop: '#F4F7FA',
-      bodyMid: '#C9D2DC',
-      bodyBot: '#8E99A6',
-      edgeGlow: '#FFFFFF',
-      bolsterTop: '#E8EDF2',
-      bolsterBot: '#6C7580',
-      handleTop: '#3C3633',
-      handleMid: '#24201E',
-      handleBot: '#12100F',
-      rivetColor: '#DCE3EA',
       sparkColors: ['#FFFFFF', '#E5EEF5', '#C2D0DC']
     },
     {
@@ -98,17 +87,6 @@
       name: '鎏金御厨刀',
       desc: '流光金刃 · 紫檀木柄',
       free: true,
-      spineColor: '#FFF3C4',
-      bodyTop: '#FFE999',
-      bodyMid: '#D8A438',
-      bodyBot: '#946616',
-      edgeGlow: '#FFFDF0',
-      bolsterTop: '#FFE799',
-      bolsterBot: '#996A14',
-      handleTop: '#6E3524',
-      handleMid: '#4A2014',
-      handleBot: '#291009',
-      rivetColor: '#FFE082',
       sparkColors: ['#FFF6CC', '#FFD666', '#FFA940']
     },
     {
@@ -117,17 +95,6 @@
       desc: '极光刃口 · 碳纤维柄',
       free: false,
       adUnitId: '',
-      spineColor: '#415270',
-      bodyTop: '#2E3A54',
-      bodyMid: '#1C253B',
-      bodyBot: '#36B8E6',
-      edgeGlow: '#B8FFFF',
-      bolsterTop: '#A855F7',
-      bolsterBot: '#4A2C7A',
-      handleTop: '#2B2D38',
-      handleMid: '#181A22',
-      handleBot: '#0D0E14',
-      rivetColor: '#5CE1E6',
       sparkColors: ['#5CE1E6', '#FF66C4', '#A855F7']
     }
   ];
@@ -136,13 +103,13 @@
     {
       id: 'maple',
       name: '原木案板',
-      baseLight: '#E8CC9D',
-      baseMid: '#DDBB86',
-      baseDark: '#CEA66D',
+      baseLight: '#F5DBB4',
+      baseMid: '#EDCDA1',
+      baseDark: '#E4B983',
       grainColor: 'rgba(138, 92, 38, 0.14)',
       highlightColor: 'rgba(255, 246, 224, 0.22)',
       vignette: 'rgba(72, 42, 12, 0.20)',
-      uiText: '#3E2712'
+      uiText: '#472B20'
     },
     {
       id: 'walnut',
