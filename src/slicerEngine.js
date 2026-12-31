@@ -305,7 +305,7 @@
           dueAt: now + i * spacingMs,
           axis: axis,
           normPos: normPos,
-          dir: i % 2 === 0 ? dir : -dir,
+          dir: dir,
           sequential: false,
           batchSize: batchSize
         });

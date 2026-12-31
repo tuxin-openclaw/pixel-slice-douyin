@@ -354,7 +354,6 @@
     var swipeTrail = [];
     var isHoldingRapid = false;
     var nextRapidAt = 0;
-    var rapidDirToggle = 1;
     var lastUserActionAt = Platform.now();
 
     function stopRapidHold() {
@@ -562,7 +561,7 @@
                 ? (y - slabRect.y) / slabRect.h
                 : (x - slabRect.x) / slabRect.w;
               normPos = Math.max(0.02, Math.min(0.98, normPos));
-              var res = engine.performSingleCut(axis, normPos, { dir: 1, now: now });
+              var res = engine.performSingleCut(axis, normPos, { dir: -1, now: now });
               handleCutResult(res);
             }
           }
@@ -634,12 +633,11 @@
         if (now >= nextRapidAt) {
           var axis = engine.getSuggestedAxis();
           if (axis) {
-            rapidDirToggle = -rapidDirToggle;
             var stepCfg = engine.getHoldStepConfig();
             var cutOpts = {
               sequential: true,
               reverse: axis === 'h', // Bottom-to-top horizontal march matches Reference Image 2!
-              dir: rapidDirToggle,
+              dir: -1,
               now: now
             };
             var res = stepCfg.batch > 1
@@ -696,7 +694,6 @@
         theme: getTheme(),
         skin: getSkin(),
         slabRect: slabRect,
-        dock: dock,
         engine: engine,
         integral: currentIntegral,
         swipeTrail: swipeTrail,
