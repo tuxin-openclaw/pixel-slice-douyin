@@ -188,6 +188,8 @@
       var item = list[targetIdx];
       var mid = (item.a + item.b) * 0.5;
       var nextLvl = item.level + 1;
+      // Keep the unbroken surface visible while the knife presses into it.
+      var before = minLvlBefore <= 2 ? list.slice() : null;
 
       list.splice(
         targetIdx,
@@ -225,10 +227,10 @@
         justCompleted = true;
       }
 
-      // Separate crisp 3D knife chop duration vs lingering spring "duang-duang" jelly wobble duration!
-      var bladeDuration = minLvlBefore <= 1 ? 300 : minLvlBefore <= 3 ? 240 : 185;
-      var wobbleDuration = minLvlBefore <= 1 ? 780 : minLvlBefore <= 3 ? 680 : 580;
-      var spreadPx = minLvlBefore === 0 ? 22 : minLvlBefore === 1 ? 17 : minLvlBefore === 2 ? 14 : minLvlBefore === 3 ? 11.5 : minLvlBefore === 4 ? 9.5 : 7.5;
+      var pressMs = minLvlBefore === 0 ? 138 : minLvlBefore === 1 ? 84 : minLvlBefore === 2 ? 54 : 0;
+      var bladeDuration = pressMs ? pressMs * 2.42 : minLvlBefore === 3 ? 105 : 68;
+      var wobbleDuration = minLvlBefore <= 1 ? 740 : minLvlBefore <= 3 ? 520 : 310;
+      var spreadPx = [14, 11, 8, 5.5, 3.8, 2.6, 1.7][minLvlBefore] || 1;
 
       var cutEffect = {
         axis: axis,
@@ -236,6 +238,8 @@
         dir: opts.dir || 1,
         level: minLvlBefore,
         time: now,
+        before: before,
+        pressMs: pressMs,
         duration: wobbleDuration,
         bladeDuration: bladeDuration,
         spreadPx: spreadPx
@@ -317,26 +321,14 @@
      */
     function performWaveCut(axis, normPos, count, opts) {
       var lastRes = null;
-      var stageUp = false;
-      var justCompleted = false;
       var n = Math.max(1, count || 1);
       for (var i = 0; i < n; i++) {
         if (state.completed) break;
         var res = performSingleCut(axis, normPos, opts);
         if (!res) break;
         lastRes = res;
-        if (res.stageUp) {
-          stageUp = true;
-          break; // Stop cleanly at pass boundary so H/V switch feels crisp
-        }
-        if (res.justCompleted) {
-          justCompleted = true;
-          break;
-        }
-      }
-      if (lastRes) {
-        lastRes.stageUp = stageUp;
-        lastRes.justCompleted = justCompleted;
+        // The final cut is also a stage boundary. Return both signals intact.
+        if (res.stageUp || res.justCompleted) break;
       }
       return lastRes;
     }
@@ -387,11 +379,11 @@
     function getHoldStepConfig() {
       var axis = getSuggestedAxis() || 'h';
       var lvl = getMinLevel(axis === 'h' ? state.rows : state.cols);
-      if (lvl === 0) return { intervalMs: 250, batch: 1 };
-      if (lvl === 1) return { intervalMs: 195, batch: 1 };
-      if (lvl === 2) return { intervalMs: 135, batch: 1 };
-      if (lvl === 3) return { intervalMs: 82, batch: 1 };
-      if (lvl === 4) return { intervalMs: 48, batch: 1 };
+      if (lvl === 0) return { intervalMs: 350, batch: 1 };
+      if (lvl === 1) return { intervalMs: 265, batch: 1 };
+      if (lvl === 2) return { intervalMs: 172, batch: 1 };
+      if (lvl === 3) return { intervalMs: 108, batch: 1 };
+      if (lvl === 4) return { intervalMs: 64, batch: 1 };
       if (lvl === 5) return { intervalMs: 32, batch: 2 };
       return { intervalMs: 26, batch: 4 }; // Level 6 (64->128): 16 razor-crisp waves per axis
     }

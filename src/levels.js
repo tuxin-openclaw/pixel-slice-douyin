@@ -14,6 +14,7 @@
   var LEVELS = [
     {
       id: 1,
+      jellyTint: [253, 67, 92],
       title: '晴天晒腹',
       tag: '薄肌日常',
       subtitle: '日光窗边 · 华夫格白T',
@@ -24,6 +25,7 @@
     },
     {
       id: 2,
+      jellyTint: [74, 179, 238],
       title: '镜前微光',
       tag: '宽肩窄腰',
       subtitle: '冷调镜拍 · 极致倒三角',
@@ -34,6 +36,7 @@
     },
     {
       id: 3,
+      jellyTint: [247, 148, 28],
       title: '天台逆光',
       tag: '少年氛围',
       subtitle: '晴空剪影 · 绝美侧颜',
@@ -44,6 +47,7 @@
     },
     {
       id: 4,
+      jellyTint: [162, 80, 228],
       title: '深夜铁馆',
       tag: '氛围天花板',
       subtitle: '掀衣侧颜 · 少年薄肌',
@@ -54,6 +58,7 @@
     },
     {
       id: 5,
+      jellyTint: [43, 201, 154],
       title: '慵懒小憩',
       tag: '神秘氛围',
       subtitle: '暗调卧推 · 黑T遮脸',
@@ -64,6 +69,7 @@
     },
     {
       id: 6,
+      jellyTint: [237, 65, 136],
       title: '宽肩大厨',
       tag: '终极反差',
       subtitle: '男妈妈做饭 · 宽肩围裙',

@@ -1,11 +1,11 @@
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./platform'));
+    module.exports = factory(require('./platform'), require('./jelly'));
   } else {
     root.PixelSlice = root.PixelSlice || {};
-    root.PixelSlice.Renderer = factory(root.PixelSlice.Platform);
+    root.PixelSlice.Renderer = factory(root.PixelSlice.Platform, root.PixelSlice.Jelly);
   }
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Platform) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Platform, Jelly) {
   'use strict';
 
   function clamp(v, lo, hi) {
@@ -36,218 +36,6 @@
     ctx.closePath();
   }
 
-  function shadeColor(r, g, b, factor) {
-    var nr = clamp(Math.round(r * factor), 0, 255);
-    var ng = clamp(Math.round(g * factor), 0, 255);
-    var nb = clamp(Math.round(b * factor), 0, 255);
-    return 'rgb(' + nr + ',' + ng + ',' + nb + ')';
-  }
-
-  function tintColor(r, g, b, amount) {
-    var nr = clamp(Math.round(r + (255 - r) * amount), 0, 255);
-    var ng = clamp(Math.round(g + (255 - g) * amount), 0, 255);
-    var nb = clamp(Math.round(b + (255 - b) * amount), 0, 255);
-    return 'rgb(' + nr + ',' + ng + ',' + nb + ')';
-  }
-
-  function boostJellyChroma(r, g, b, satBoost) {
-    var avg = (r + g + b) / 3;
-    return {
-      r: clamp(Math.round(avg + (r - avg) * satBoost), 0, 255),
-      g: clamp(Math.round(avg + (g - avg) * satBoost), 0, 255),
-      b: clamp(Math.round(avg + (b - avg) * satBoost), 0, 255)
-    };
-  }
-
-  // Precomputed 48-point unit superellipse (p = 7.5) for silky C-infinity jelly contours
-  var SUPER_P = 7.5;
-  var SUPER_N = 48;
-  var SUPER_X = new Float32Array(SUPER_N);
-  var SUPER_Y = new Float32Array(SUPER_N);
-  (function () {
-    var exp = 2 / SUPER_P;
-    for (var i = 0; i < SUPER_N; i++) {
-      var ang = (i / SUPER_N) * Math.PI * 2;
-      var ca = Math.cos(ang);
-      var sa = Math.sin(ang);
-      SUPER_X[i] = (ca < 0 ? -1 : 1) * Math.pow(Math.abs(ca), exp);
-      SUPER_Y[i] = (sa < 0 ? -1 : 1) * Math.pow(Math.abs(sa), exp);
-    }
-  })();
-
-  function superellipsePath(ctx, x, y, w, h) {
-    var cx = x + w * 0.5;
-    var cy = y + h * 0.5;
-    var rx = w * 0.5;
-    var ry = h * 0.5;
-    ctx.beginPath();
-    ctx.moveTo(cx + SUPER_X[0] * rx, cy + SUPER_Y[0] * ry);
-    for (var i = 1; i < SUPER_N; i++) {
-      ctx.lineTo(cx + SUPER_X[i] * rx, cy + SUPER_Y[i] * ry);
-    }
-    ctx.closePath();
-  }
-
-  /**
-   * Procedurally bakes clean-edge 3D rounded-bevel jelly material maps ONCE at startup (~8ms):
-   *  - Center stays 100% pure crisp true color (zero cloudy/milky haze!)
-   *  - Outer 19% rounded edge has silky C2 3D rolled bevel volume + crisp corner specular pills!
-   *  - Also bakes a reusable 32x32 `microBeadMap` so 32x32, 64x64, and 128x128 beads ALL keep
-   *    genuine 3D rounded jelly edge volume via zero-drift pattern tiling!
-   */
-  function bakeJellyMaterialMaps() {
-    var S = 144;
-    var R_CORNER = 0.20;
-    var BEVEL_W = 0.19;
-    var bx = 1 - R_CORNER;
-    var by = 1 - R_CORNER;
-    var Z = new Float32Array(S * S);
-    var MASK = new Float32Array(S * S);
-    var DIST = new Float32Array(S * S);
-    var pxW = 2 / S;
-
-    for (var y = 0; y < S; y++) {
-      var v = ((y + 0.5) / S) * 2 - 1;
-      var qy = Math.abs(v) - by;
-      for (var x = 0; x < S; x++) {
-        var u = ((x + 0.5) / S) * 2 - 1;
-        var qx = Math.abs(u) - bx;
-        var outD = Math.sqrt(Math.max(qx, 0) * Math.max(qx, 0) + Math.max(qy, 0) * Math.max(qy, 0));
-        var inD = Math.min(Math.max(qx, qy), 0);
-        var sd = outD + inD - R_CORNER;
-        var idx = y * S + x;
-        MASK[idx] = clamp((-sd) / (pxW * 1.45) + 0.5, 0, 1);
-        var d = Math.max(0, -sd);
-        DIST[idx] = d;
-        if (d > 0) {
-          // C2 quintic rolled edge bevel: flat clean true-color center, crisp 3D rounded border!
-          var t = clamp(d / BEVEL_W, 0, 1);
-          var sm = t * t * t * (t * (t * 6 - 15) + 10);
-          Z[idx] = Math.pow(sm, 0.55) * 0.96 + (1 - 0.05 * (u * u + v * v)) * 0.04;
-        }
-      }
-    }
-
-    function norm3(a, b, c) {
-      var l = Math.sqrt(a * a + b * b + c * c) || 1;
-      return [a / l, b / l, c / l];
-    }
-
-    var L1 = norm3(-0.55, -0.62, 0.56);
-    var H1 = norm3(L1[0], L1[1], L1[2] + 1.0);
-
-    var shadeCanvas = Platform.createOffscreenCanvas(S, S);
-    var specCanvas = Platform.createOffscreenCanvas(S, S);
-    var shadeCtx = shadeCanvas.getContext('2d');
-    var specCtx = specCanvas.getContext('2d');
-    var shadeImg = shadeCtx.createImageData(S, S);
-    var specImg = specCtx.createImageData(S, S);
-    var sd = shadeImg.data;
-    var sp = specImg.data;
-
-    for (var py = 0; py < S; py++) {
-      var vv = ((py + 0.5) / S) * 2 - 1;
-      var ym = py > 0 ? py - 1 : 0;
-      var yp = py < S - 1 ? py + 1 : S - 1;
-      for (var px = 0; px < S; px++) {
-        var idx2 = py * S + px;
-        var a = MASK[idx2];
-        if (a <= 0.002) continue;
-
-        var uu = ((px + 0.5) / S) * 2 - 1;
-        var xm = px > 0 ? px - 1 : 0;
-        var xp = px < S - 1 ? px + 1 : S - 1;
-
-        var dzdx = (Z[py * S + xp] - Z[py * S + xm]) * (S * 0.14);
-        var dzdy = (Z[yp * S + px] - Z[ym * S + px]) * (S * 0.14);
-        var invL = 1 / Math.sqrt(dzdx * dzdx + dzdy * dzdy + 1);
-        var nx = -dzdx * invL;
-        var ny = -dzdy * invL;
-        var nz = invL;
-        var d2 = DIST[idx2];
-        var edgeFactor = clamp(1 - d2 / (BEVEL_W * 1.15), 0, 1);
-
-        // 1. Clean 3D edge bevel shading ONLY along rim (center alpha = 0 -> crystal pure color!)
-        var ndotl = nx * L1[0] + ny * L1[1] + nz * L1[2];
-        var darkEdge = clamp(-ndotl * 0.85 + 0.16, 0, 1) * (1 - nz) * 0.72;
-        var rimAO = clamp((0.036 - d2) / 0.036, 0, 1) * 0.24;
-        var darkAlpha = clamp(darkEdge + rimAO, 0, 0.70) * a;
-
-        var p4 = idx2 * 4;
-        sd[p4] = 14;
-        sd[p4 + 1] = 10;
-        sd[p4 + 2] = 18;
-        sd[p4 + 3] = Math.round(darkAlpha * 255);
-
-        // 2. Crisp rolled top-left 3D edge highlight + clean studio reflection pills (zero milky center!)
-        var tlEdge = clamp(-nx * 0.72 - ny * 0.72, 0, 1) * (1 - nz) * 0.62;
-        var ndoth = Math.max(0, nx * H1[0] + ny * H1[1] + nz * H1[2]);
-        var spec = Math.pow(ndoth, 65) * 0.50 * edgeFactor;
-
-        var p1 = Math.exp(-(Math.pow((uu + 0.42) / 0.28, 6) + Math.pow((vv + 0.86) / 0.032, 2))) * 0.78;
-        var p2 = Math.exp(-(Math.pow((uu + 0.86) / 0.030, 2) + Math.pow((vv + 0.58) / 0.11, 6))) * 0.58;
-        var p3 = Math.exp(-(Math.pow((uu - 0.54) / 0.20, 6) + Math.pow((vv - 0.87) / 0.028, 2))) * 0.24;
-
-        var whiteSpec = clamp(tlEdge + spec + p1 + p2 + p3, 0, 0.90) * a;
-        sp[p4] = 255;
-        sp[p4 + 1] = 255;
-        sp[p4 + 2] = 255;
-        sp[p4 + 3] = Math.round(whiteSpec * 255);
-      }
-    }
-
-    shadeCtx.putImageData(shadeImg, 0, 0);
-    specCtx.putImageData(specImg, 0, 0);
-
-    // 3. Soft blurred directional cast shadow sprite
-    var SH = 112;
-    var shadowCanvas = Platform.createOffscreenCanvas(SH, SH);
-    var shCtx = shadowCanvas.getContext('2d');
-    var shImg = shCtx.createImageData(SH, SH);
-    var shD = shImg.data;
-    for (var sy = 0; sy < SH; sy++) {
-      var sv = ((sy + 0.5) / SH) * 2.32 - 1.16;
-      var qsy = Math.abs(sv) - by;
-      for (var sx = 0; sx < SH; sx++) {
-        var su = ((sx + 0.5) / SH) * 2.32 - 1.16;
-        var qsx = Math.abs(su) - bx;
-        var sdSh = Math.sqrt(Math.max(qsx, 0) * Math.max(qsx, 0) + Math.max(qsy, 0) * Math.max(qsy, 0)) + Math.min(Math.max(qsx, qsy), 0) - R_CORNER;
-        var sa = clamp((0.14 - sdSh) / 0.30, 0, 1);
-        sa = sa * sa * 0.30;
-        if (sa <= 0.002) continue;
-        var si4 = (sy * SH + sx) * 4;
-        shD[si4] = 44;
-        shD[si4 + 1] = 24;
-        shD[si4 + 2] = 8;
-        shD[si4 + 3] = Math.round(sa * 255);
-      }
-    }
-    shCtx.putImageData(shImg, 0, 0);
-
-    // 4. Compact 32x32 single-bead 3D edge-bevel tile for seamless 32x32, 64x64 & 128x128 jelly beads!
-    var MB = 32;
-    var microBeadCanvas = Platform.createOffscreenCanvas(MB, MB);
-    var mbCtx = microBeadCanvas.getContext('2d');
-    // Subtle dark rounded outer bead crevice (only at outer corners/border, center stays crystal clear!)
-    mbCtx.fillStyle = 'rgba(12, 8, 16, 0.38)';
-    mbCtx.fillRect(0, 0, MB, MB);
-    mbCtx.globalCompositeOperation = 'destination-out';
-    roundRectPath(mbCtx, 1.5, 1.5, MB - 3, MB - 3, 6.5);
-    mbCtx.fill();
-    mbCtx.globalCompositeOperation = 'source-over';
-    // Bake exact 3D clean-edge bevel shade & top-left highlight into the 32x32 micro-bead!
-    mbCtx.drawImage(shadeCanvas, 1, 1, MB - 2, MB - 2);
-    mbCtx.drawImage(specCanvas, 1, 1, MB - 2, MB - 2);
-
-    return {
-      shadeMap: shadeCanvas,
-      specMap: specCanvas,
-      shadowMap: shadowCanvas,
-      microBeadCanvas: microBeadCanvas,
-      microBeadSize: MB
-    };
-  }
-
   /**
    * Draws a realistic 3D forged chef's knife (Santoku / Gyuto silhouette with
    * curved tip, brushed metal sheen, honed razor bevel, Granton dimples,
@@ -255,12 +43,12 @@
    * Local coords: cutting edge sits on y = 0, blade spine rises toward -y,
    * pointed tip is at -bladeLen*0.5, heel & bolster & handle extend toward +x.
    */
-  function drawChefKnifeVisual(ctx, bladeLen, bh, skin, glintFrac, lift, isMini) {
+  function drawChefKnifeVisual(ctx, bladeLen, bh, skin, glintFrac, lift, isMini, compact) {
     var halfB = bladeLen * 0.5;
     var tipX = -halfB;
     var heelX = halfB;
     var bolsterW = isMini ? Math.max(4, bh * 0.34) : clamp(bh * 0.30, 12, 18);
-    var handleLen = isMini ? bladeLen * 0.44 : clamp(bh * 2.35, 92, 126);
+    var handleLen = isMini ? bladeLen * 0.44 : compact ? clamp(bladeLen * .115, 25, 56) : clamp(bh * 2.35, 92, 126);
     var handleH = bh * 0.46;
     var handleTopY = -bh * 0.88;
 
@@ -482,14 +270,7 @@
     var woodW = 0;
     var woodH = 0;
 
-    // Lazy-baked 3D SDF translucent jelly lighting maps (baked ONCE in ~10ms!)
-    var jellyMaps = null;
-    function getJellyMaps() {
-      if (!jellyMaps) {
-        jellyMaps = bakeJellyMaterialMaps();
-      }
-      return jellyMaps;
-    }
+    var material = Jelly.createMaterial();
 
     // Offscreen cache for dense grids (> 256 beads) + tiny pixel buffer for instant 128x128 blits
     var slabCacheCanvas = null;
@@ -502,11 +283,10 @@
     var pixelGridImgData = null;
 
     var particles = [];
-    var floatingTexts = [];
+    var touch = null;
     var confetti = [];
-    var shakeAmp = 0;
 
-    // Global Underdamped Spring-Mass Jelly Physics ("DUANG ~ DUANG ~ duang"!)
+    // Gentle whole-slab spring for initial touch and level entry only.
     var jelly = {
       squash: 0,
       squashV: 0,
@@ -525,7 +305,7 @@
       var dt = clamp((now - jelly.lastTime) / 1000, 0.004, 0.032);
       jelly.lastTime = now;
 
-      // Underdamped gelatin/pudding spring constants => 3.5-4 juicy visible bounces!
+      // The cut wave has its own clock, independent of the frame rate.
       var kSquash = 275;
       var dSquash = 7.6;
       var accS = -kSquash * jelly.squash - dSquash * jelly.squashV;
@@ -557,25 +337,37 @@
       }
     }
 
-    function pokeJelly(strength, dirX, dirY) {
+    function pokeJelly(strength, dirX, dirY, now) {
+      if (now !== undefined) {
+        touch = { u: (dirX + 1) * .5, v: (dirY + 1) * .5, start: now };
+      }
       var s = strength || 0.7;
-      jelly.squashV -= 1.35 * s;
-      jelly.shearXV += (dirX || 0.4) * 0.75 * s;
-      jelly.shearYV += (dirY || 0.2) * 0.55 * s;
+      jelly.squashV = clamp(jelly.squashV - 1.1 * s, -1.2, 1.2);
+      jelly.shearXV = clamp(jelly.shearXV + dirX * .68 * s, -.75, .75);
+      jelly.shearYV = clamp(jelly.shearYV + dirY * .55 * s, -.75, .75);
     }
 
-    function triggerCutJellyImpulse(cutResult) {
-      var lvl = cutResult.level || 0;
-      // Keep lively DUANG-DUANG jelly bounce all the way through 64x64 and 128x128!
-      var strength = lvl <= 1 ? 1.18 : lvl <= 3 ? 0.96 : lvl <= 5 ? 0.80 : 0.72;
-      var dir = (cutResult.cutEffect && cutResult.cutEffect.dir) || 1;
-      if (cutResult.axis === 'h') {
-        jelly.squashV = clamp(jelly.squashV - 2.55 * strength, -4.4, 4.4);
-        jelly.shearXV = clamp(jelly.shearXV + dir * 1.55 * strength, -2.5, 2.5);
-      } else {
-        jelly.squashV = clamp(jelly.squashV + 2.45 * strength, -4.4, 4.4);
-        jelly.shearYV = clamp(jelly.shearYV + dir * 1.45 * strength, -2.5, 2.5);
+    function drawTouch(ctx, rect, now) {
+      var t = (now - touch.start) / 305;
+      if (t >= 1) {
+        touch = null;
+        return;
       }
+      var x = rect.x + touch.u * rect.w;
+      var y = rect.y + touch.v * rect.h;
+      var radius = Math.min(18 + 44 * t, Math.min(touch.u, 1 - touch.u) * rect.w,
+        Math.min(touch.v, 1 - touch.v) * rect.h);
+      if (radius < 6) return;
+      ctx.save();
+      ctx.globalAlpha = Math.sin(Math.PI * Math.sqrt(t)) * (1 - t);
+      var dent = ctx.createRadialGradient(x, y - radius * .18, 0, x, y, radius);
+      dent.addColorStop(0, 'rgba(85,9,37,.38)');
+      dent.addColorStop(.5, 'rgba(97,16,53,.13)');
+      dent.addColorStop(.78, 'rgba(255,253,238,.52)');
+      dent.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = dent;
+      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+      ctx.restore();
     }
 
     function rebuildWoodBg(w, h, dpr, theme) {
@@ -642,7 +434,8 @@
           }
         }
 
-        var lineCount = Math.min(720, Math.floor(w * 0.78));
+        var lineCount = Math.min(520, Math.floor(w * 0.42));
+        ctx.globalAlpha = .46;
         for (var i = 0; i < lineCount; i++) {
           var gx = rand() * w;
           var lw = 0.5 + rand() * 1.6;
@@ -658,6 +451,7 @@
           ctx.lineWidth = lw;
           ctx.stroke();
         }
+        ctx.globalAlpha = 1;
       }
 
       var lightGrad = ctx.createRadialGradient(
@@ -673,87 +467,7 @@
       ctx.restore();
     }
 
-    /**
-     * Draws one clean-edge 3D jelly/resin block:
-     * pure true-color flat center + crisp rolled 3D edge bevel + soft cast shadow + moving corner gloss!
-     */
-    function drawGlossyTile(ctx, x, y, w, h, rgb, detailLevel, scaleX, scaleY, skewX, skewY) {
-      var sx = scaleX || 1;
-      var sy = scaleY || 1;
-      var kx = skewX || 0;
-      var ky = skewY || 0;
-      var hasDeform = Math.abs(sx - 1) > 0.003 || Math.abs(sy - 1) > 0.003 || Math.abs(kx) > 0.003 || Math.abs(ky) > 0.003;
-
-      var cx = x + w * 0.5;
-      var cy = y + h * 0.5;
-
-      ctx.save();
-      if (hasDeform) {
-        ctx.translate(cx, cy);
-        ctx.transform(sx, ky, kx, sy, 0, 0);
-        ctx.translate(-cx, -cy);
-      }
-
-      var dx = x;
-      var dy = y;
-      var dw = w;
-      var dh = h;
-      var minSide = Math.min(dw, dh);
-      var rad = clamp(minSide * 0.10, 1.5, 24);
-      var depth = clamp(minSide * 0.075, 1.5, 10.5);
-      var maps = getJellyMaps();
-
-      // Clean true color (gentle 1.06 chroma lift so photo tones stay faithful & vibrant)
-      var j = boostJellyChroma(rgb.r, rgb.g, rgb.b, 1.06);
-
-      // 1. Soft directional cast shadow onto wood board
-      if (detailLevel === 'high' && minSide >= 16) {
-        var padX = dw * 0.12;
-        var padY = dh * 0.12;
-        ctx.drawImage(
-          maps.shadowMap,
-          dx - padX + depth * 0.7,
-          dy - padY + depth * 1.1,
-          dw + padX * 2,
-          dh + padY * 2
-        );
-      }
-
-      // 2. Crisp 3D extruded thickness skirt
-      if (minSide >= 11) {
-        ctx.fillStyle = shadeColor(j.r, j.g, j.b, 0.58);
-        roundRectPath(ctx, dx + depth * 0.20, dy + depth * 0.68, dw, dh, rad);
-        ctx.fill();
-      }
-
-      // 3. Clean true-color top face (NO cloudy center haze!)
-      ctx.fillStyle = 'rgb(' + j.r + ',' + j.g + ',' + j.b + ')';
-      roundRectPath(ctx, dx, dy, dw, dh, rad);
-      ctx.fill();
-
-      // 4. Clean 3D edge bevel shading + corner specular highlights!
-      ctx.drawImage(maps.shadeMap, dx, dy, dw, dh);
-
-      var specShiftX = clamp(kx * dw * 0.10, -4, 4);
-      var specShiftY = clamp(ky * dh * 0.10, -4, 4);
-      if (minSide >= 18 && (Math.abs(specShiftX) > 0.25 || Math.abs(specShiftY) > 0.25)) {
-        ctx.save();
-        roundRectPath(ctx, dx, dy, dw, dh, rad);
-        ctx.clip();
-        ctx.drawImage(maps.specMap, dx + specShiftX, dy + specShiftY, dw, dh);
-        ctx.restore();
-      } else {
-        ctx.drawImage(maps.specMap, dx, dy, dw, dh);
-      }
-
-      ctx.restore();
-    }
-
-    /**
-     * Ultra-fast cached slab canvas for dense grids (> 256 beads, up to 128x128).
-     * Uses zero-drift CanvasPattern stamping of our 32x32 3D jelly bead bevel map so
-     * 32x32, 64x64, AND 128x128 ALL keep crisp 3D jelly edge volume at locked 60 FPS!
-     */
+    // Cache the sampled photo and micro-bead lighting between cuts.
     function ensureDenseSlabCache(engineState, integral, slabW, slabH, dpr) {
       if (
         slabCacheCanvas &&
@@ -831,9 +545,9 @@
 
       // 2. Seamless 3D jelly bead edge-bevel pattern across EVERY cell (even mid-pass mixed densities!)
       // Group contiguous row bands & col bands of identical subdivision level => usually only 1-2 bands!
-      var maps = getJellyMaps();
-      var MB = maps.microBeadSize;
-      var beadPattern = ctx.createPattern(maps.microBeadCanvas, 'repeat');
+      var micro = material.beadTexture();
+      var MB = micro.width;
+      var beadPattern = ctx.createPattern(micro, 'repeat');
 
       var rowBands = [];
       for (var rb = 0; rb < rowCount; rb++) {
@@ -855,7 +569,7 @@
       }
 
       // Adaptive bead bevel intensity: rich plump 3D beads at 32x32 & 64x64, crisp fine jelly shimmer at 128x128!
-      var beadAlpha = cellMin >= 8 ? 0.96 : cellMin >= 4.2 ? 0.84 : (dpr >= 1.5 ? 0.58 : 0.44);
+      var beadAlpha = cellMin >= 8 ? .9 : cellMin >= 4.2 ? .72 : .45;
       ctx.imageSmoothingEnabled = true;
 
       for (var rbi = 0; rbi < rowBands.length; rbi++) {
@@ -884,149 +598,219 @@
         }
       }
 
-      // 3. Subtle outer slab 3D bevel edge framing the entire finished jelly mosaic
-      ctx.save();
-      ctx.globalAlpha = 0.28;
-      ctx.drawImage(maps.shadeMap, 0, 0, slabW, slabH);
-      ctx.globalAlpha = 0.20;
-      ctx.drawImage(maps.specMap, 0, 0, slabW, slabH);
-      ctx.restore();
-
       ctx.restore();
       return slabCacheCanvas;
     }
 
-    /**
-     * Bouncy "duang-duang" separation curve for active cut parting!
-     */
-    function getCutSpread(cut, now) {
-      var elapsed = now - cut.time;
-      var bladeDur = cut.bladeDuration || 220;
-      var totalDur = cut.duration || 650;
-      if (elapsed <= 0 || elapsed >= totalDur) return 0;
+    // Each piece starts moving when the wave reaches it. The short outward
+    // push and the slower return share the same local clock as the squash.
+    function drawPieces(ctx, st, integral, rect, tint, now) {
+      var latest = st.activeCuts[st.activeCuts.length - 1];
+      var pressing = latest && latest.before && now < latest.time + latest.pressMs;
+      var cols = pressing && latest.axis === 'v' ? latest.before : st.cols;
+      var rows = pressing && latest.axis === 'h' ? latest.before : st.rows;
+      var count = cols.length * rows.length;
+      var gap = count === 1 ? 0 : count <= 4 ? 3.6 : count <= 16 ? 2.5 : count <= 64 ? 1.8 : 1;
+      var pressure = pressing ? smooth((now - latest.time) / latest.pressMs) : 0;
 
-      // Phase 1: Knife wedges wide open
-      if (elapsed < bladeDur * 0.26) {
-        var k = elapsed / (bladeDur * 0.26);
-        return cut.spreadPx * (1 - Math.pow(1 - k, 3));
-      }
-      // Phase 2: Held apart while blade presses through
-      if (elapsed < bladeDur * 0.58) {
-        return cut.spreadPx;
-      }
-      // Phase 3: Elastic underdamped spring rebound ("DUANG ~ duang ~ duang")!
-      var remT = (elapsed - bladeDur * 0.58) / (totalDur - bladeDur * 0.58);
-      var env = Math.exp(-4.2 * remT);
-      var osc = Math.abs(Math.cos(remT * Math.PI * 2.35));
-      return cut.spreadPx * env * (0.35 + 0.65 * osc);
-    }
-
-    /**
-     * Computes real 3D animated chef knife chop along cut line!
-     */
-    function drawKnifeBlade(ctx, cut, slabRect, skin, now) {
-      var bladeDur = cut.bladeDuration || 220;
-      var t = (now - cut.time) / bladeDur;
-      if (t <= 0 || t >= 1) return;
-
-      // 3D Vertical Chop Motion:
-      // 0.00 -> 0.18: Descend sharply from elevated hover (lift 1 -> 0, tilt nose down)
-      // 0.18 -> 0.50: Press deep onto board & slice forward (lift = 0, bright edge flash)
-      // 0.50 -> 1.00: Crisp lift up & exit (lift 0 -> 1)
-      var lift = 0;
-      var pitchAngle = 0;
-      var alpha = 1;
-      var sliceShift = 0;
-
-      if (t < 0.18) {
-        var k1 = t / 0.18;
-        var e1 = 1 - Math.pow(1 - k1, 3);
-        lift = 1 - e1;
-        pitchAngle = lerp(-0.11, 0, e1);
-        alpha = clamp(k1 * 2.2, 0, 1);
-        sliceShift = lerp(-24 * (cut.dir || 1), -6 * (cut.dir || 1), e1);
-      } else if (t < 0.52) {
-        var k2 = (t - 0.18) / 0.34;
-        lift = 0;
-        pitchAngle = Math.sin(k2 * Math.PI) * 0.025;
-        sliceShift = lerp(-6 * (cut.dir || 1), 16 * (cut.dir || 1), k2);
-      } else {
-        var k3 = (t - 0.52) / 0.48;
-        var e3 = k3 * k3;
-        lift = e3;
-        pitchAngle = lerp(0, 0.09, e3);
-        alpha = clamp(1 - (k3 - 0.35) / 0.65, 0, 1);
-        sliceShift = lerp(16 * (cut.dir || 1), 36 * (cut.dir || 1), e3);
-      }
-
-      var scale = 1 + lift * 0.18;
-      var bh = clamp(slabRect.w * 0.145, 42, 56);
-      var glintFrac = clamp(0.10 + t * 0.85, 0, 1);
-
-      ctx.save();
-      ctx.globalAlpha = alpha;
-
-      // Luminous razor impact slash line right along the jelly crease at impact!
-      if (t >= 0.12 && t <= 0.58) {
-        var flashA = Math.sin(((t - 0.12) / 0.46) * Math.PI) * 0.90;
-        ctx.save();
-        ctx.globalAlpha = flashA;
-        ctx.fillStyle = skin.edgeGlow;
-        ctx.shadowColor = skin.edgeGlow;
-        ctx.shadowBlur = 10;
-        if (cut.axis === 'h') {
-          var fy = slabRect.y + cut.pos * slabRect.h;
-          ctx.fillRect(slabRect.x - 14, fy - 1.6, slabRect.w + 28, 3.2);
-        } else {
-          var fx = slabRect.x + cut.pos * slabRect.w;
-          ctx.fillRect(fx - 1.6, slabRect.y - 14, 3.2, slabRect.h + 28);
+      for (var r = 0; r < rows.length; r++) {
+        var row = rows[r];
+        var v = (row.a + row.b) * .5;
+        var h = (row.b - row.a) * rect.h - gap;
+        for (var c = 0; c < cols.length; c++) {
+          var col = cols[c];
+          var u = (col.a + col.b) * .5;
+          var w = (col.b - col.a) * rect.w - gap;
+          var x = rect.x + u * rect.w;
+          var y = rect.y + v * rect.h;
+          var squash = 0, shear = 0, hop = 0;
+          for (var k = 0; k < st.activeCuts.length; k++) {
+            var cut = st.activeCuts[k];
+            var vertical = cut.axis === 'v';
+            var across = (vertical ? u : v) - cut.pos;
+            var along = vertical ? v : u;
+            var direction = across < 0 ? -1 : 1;
+            var distance = Math.max(0, Math.abs(across) - (vertical ? col.b - col.a : row.b - row.a) * .5);
+            if (pressing && cut === latest) {
+              if (distance < .001) {
+                squash += (vertical ? .034 : -.034) * pressure;
+                y += pressure * 3;
+              }
+              continue;
+            }
+            var delay = (cut.dir > 0 ? along : 1 - along) * 57 + distance * 132;
+            var elapsed = now - cut.time - cut.pressMs - delay;
+            if (elapsed < 0 || now - cut.time > cut.duration) continue;
+            var t = elapsed / 1000;
+            var influence = Math.exp(-distance * (5 + cut.level * 2));
+            var spring = Math.sin(t * 25) * Math.exp(-7.6 * t) * influence;
+            var open = Math.max(0, Math.sin(t * 15)) * Math.exp(-5 * t);
+            var offset = direction * cut.spreadPx * influence * open * 1.39;
+            if (vertical) x += offset;
+            else y += offset;
+            squash += (vertical ? -1 : 1) * spring * .105;
+            shear += direction * cut.dir * spring * .03;
+            hop += Math.max(0, spring) * Math.min(5, h * .09);
+          }
+          squash = clamp(squash, -.11, .11);
+          ctx.save();
+          ctx.translate(x, y - hop);
+          ctx.transform(1 + squash, shear, -shear, 1 / (1 + squash), 0, 0);
+          ctx.translate(-w * .5, -h * .5);
+          material.drawTile(ctx, w, h, integral.getAverageRGB(col.a, row.a, col.b, row.b), tint, col, row, now);
+          ctx.restore();
         }
-        ctx.restore();
       }
-
-      if (cut.axis === 'h') {
-        var cx = slabRect.x + slabRect.w * 0.5 + sliceShift;
-        var cy = slabRect.y + cut.pos * slabRect.h - lift * 20;
-        var bLen = slabRect.w + 52;
-        ctx.translate(cx, cy);
-        ctx.rotate(pitchAngle);
-        ctx.scale(scale, scale);
-        drawChefKnifeVisual(ctx, bLen, bh, skin, glintFrac, lift, false);
-      } else {
-        var vx = slabRect.x + cut.pos * slabRect.w + lift * 16;
-        var vy = slabRect.y + slabRect.h * 0.5 + sliceShift;
-        var vbLen = slabRect.h + 44;
-        ctx.translate(vx, vy);
-        ctx.rotate(Math.PI * 0.5 + pitchAngle);
-        ctx.scale(scale, scale);
-        drawChefKnifeVisual(ctx, vbLen, bh, skin, glintFrac, lift, false);
-      }
-
-      ctx.restore();
+      if (pressing) drawCrease(ctx, rect, latest, pressure);
     }
 
-    /**
-     * Draws the real forged chef knife resting poised beside the jelly slab when ready to slice!
-     */
-    function drawRestingKnife(ctx, slabRect, skin, now, screenW) {
-      var breathe = Math.sin(now * 0.0028);
-      var glint = 0.25 + (Math.sin(now * 0.0018) * 0.5 + 0.5) * 0.55;
-      var bh = clamp(slabRect.w * 0.125, 36, 48);
-      var bLen = clamp(slabRect.w * 0.64, 170, 235);
+    function smooth(t) {
+      t = clamp(t, 0, 1);
+      return t * t * (3 - 2 * t);
+    }
 
+    function drawCrease(ctx, rect, cut, pressure) {
+      var vertical = cut.axis === 'v';
+      var length = vertical ? rect.h : rect.w;
+      var width = Math.min(26, (vertical ? rect.w : rect.h) / Math.pow(2, cut.level) * .19);
       ctx.save();
-      // Rest cleanly on the right margin of the wooden cutting board angled gracefully ready to strike
-      var rx = Math.min(screenW - 22, slabRect.x + slabRect.w + 22);
-      var ry = slabRect.y + slabRect.h * 0.86 + breathe * 2.5;
-      ctx.translate(rx, ry);
-      ctx.rotate(-0.34 + breathe * 0.015);
-      ctx.globalAlpha = 0.94;
-      drawChefKnifeVisual(ctx, bLen, bh, skin, glint, 0.22, false);
+      ctx.translate(rect.x + (vertical ? rect.w * cut.pos : rect.w * .5),
+        rect.y + (vertical ? rect.h * .5 : rect.h * cut.pos) + 3 * pressure);
+      if (vertical) ctx.rotate(Math.PI / 2);
+      ctx.scale(cut.dir, 1);
+      ctx.globalAlpha = pressure;
+      var bevel = ctx.createLinearGradient(0, -width, 0, width);
+      bevel.addColorStop(0, 'rgba(255,255,255,0)');
+      bevel.addColorStop(.23, 'rgba(255,255,255,.5)');
+      bevel.addColorStop(.48, 'rgba(89,9,22,.34)');
+      bevel.addColorStop(.52, 'rgba(64,4,21,.58)');
+      bevel.addColorStop(.8, 'rgba(255,238,201,.38)');
+      bevel.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = bevel;
+      ctx.fillRect(-length * .48, -width, length * .96, 2 * width);
+      var start = -length * .48;
+      var tip = start + pressure * length * .96;
+      var open = pressure * width * .46;
+      ctx.fillStyle = 'rgba(90,12,27,.74)';
+      ctx.beginPath();
+      ctx.moveTo(start, -open);
+      ctx.quadraticCurveTo(start * .4, -open * .9, tip, 0);
+      ctx.lineTo(start, open);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,247,235,.87)';
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.moveTo(start, -open);
+      ctx.quadraticCurveTo(start * .4, -open * .9, tip, 0);
+      ctx.stroke();
       ctx.restore();
     }
 
-    function spawnCutSparks(cutResult, slabRect, skin, integral) {
-      var count = cutResult.level <= 2 ? 15 : 8;
+    // Keep the high-density atlas, but move only the bands near the blade.
+    // Adjacent bands follow a few milliseconds apart, even during burst cuts.
+    function drawBeadWave(ctx, cache, rect, st, now) {
+      var last = st.activeCuts[st.activeCuts.length - 1];
+      if (!last || now - last.time >= 260) {
+        ctx.drawImage(cache, rect.x, rect.y, rect.w, rect.h);
+        return;
+      }
+      var vertical = last.axis === 'v';
+      var bands = vertical ? st.cols : st.rows;
+      var size = vertical ? rect.w : rect.h;
+      var sourceSize = vertical ? cache.width : cache.height;
+      for (var i = 0; i < bands.length; i++) {
+        var band = bands[i];
+        var mid = (band.a + band.b) * .5;
+        var displacement = 0, lift = 0;
+        for (var k = st.activeCuts.length - 1; k >= 0; k--) {
+          var cut = st.activeCuts[k];
+          if (cut.axis !== last.axis) continue;
+          var delta = mid - cut.pos;
+          var distance = Math.abs(delta) * size;
+          var age = now - cut.time - Math.max(0, distance - 3) * 1.4;
+          if (age < 0 || age > 255 || distance > 62) continue;
+          var falloff = Math.exp(-distance / 18 - age / 75);
+          var pulse = Math.sin(age * .039) * falloff;
+          displacement += (delta < 0 ? -1 : 1) * pulse * cut.spreadPx * 2;
+          lift += pulse * 5;
+        }
+        var start = Math.round(band.a * sourceSize);
+        var extent = Math.round(band.b * sourceSize) - start;
+        var shift = start * size / sourceSize + clamp(displacement, -5, 5);
+        var width = extent * size / sourceSize;
+        lift = clamp(lift, -1.5, 5);
+        if (vertical) {
+          ctx.drawImage(cache, start, 0, extent, cache.height,
+            rect.x + shift, rect.y - lift, width, rect.h);
+        } else {
+          ctx.drawImage(cache, 0, start, cache.width, extent,
+            rect.x + lift, rect.y + shift, rect.w, width);
+        }
+      }
+    }
+
+    // A travelling front collapses small groups of beads into the original
+    // photo. Draw the settled portion in one pass; only the front needs tiles.
+    function drawReveal(ctx, rect, hd, progress, wave) {
+      if (!hd || progress <= 0) return;
+      ctx.save();
+      roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, 9);
+      ctx.clip();
+      if (!wave || progress >= 1) {
+        ctx.globalAlpha = progress;
+        ctx.drawImage(hd, rect.x, rect.y, rect.w, rect.h);
+      } else {
+        var nx = 24, ny = 30;
+        var w = rect.w / nx, h = rect.h / ny;
+        var front = progress * (ny + nx * .48 + 4);
+        for (var j = 0; j < ny; j++) {
+          var rowFront = front - j;
+          if (rowFront <= 0) break;
+          var full = clamp(Math.floor((rowFront - 4) / .48), 0, nx);
+          var y = rect.y + j * h;
+          if (full) {
+            ctx.drawImage(hd, 0, j * hd.height / ny, full * hd.width / nx, hd.height / ny,
+              rect.x, y, full * w + .5, h + .5);
+          }
+          for (var i = full; i < nx && i * .48 < rowFront; i++) {
+            var t = smooth((rowFront - i * .48) / 4);
+            var x = rect.x + i * w;
+            var inset = (1 - t) * .48;
+            ctx.drawImage(hd, i * hd.width / nx, j * hd.height / ny, hd.width / nx, hd.height / ny,
+              x + inset * w, y + inset * h, w * (1 - 2 * inset) + .5, h * (1 - 2 * inset) + .5);
+            ctx.fillStyle = 'rgba(255,242,213,' + (Math.sin(t * Math.PI) * .55) + ')';
+            ctx.beginPath();
+            ctx.arc(x + w * .5, y + h * .5, w * .46, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawKnifeBlade(ctx, cut, rect, skin, now) {
+      var t = (now - cut.time) / cut.bladeDuration;
+      if (t < 0 || t >= 1) return;
+      var vertical = cut.axis === 'v';
+      var length = vertical ? rect.h : rect.w;
+      var lift = 1 - smooth(t / .24) + smooth((t - .43) / .57);
+      var shift = (t - .4) * cut.dir * 26;
+      var height = cut.pressMs ? clamp(rect.w * .10, 25, 39) : 14;
+      var angle = (t - .36) * .12 * cut.dir * lift;
+      ctx.save();
+      ctx.translate(rect.x + (vertical ? cut.pos : .5) * rect.w,
+        rect.y + (vertical ? .5 : cut.pos) * rect.h);
+      if (vertical) ctx.rotate(Math.PI / 2);
+      ctx.translate(shift - cut.dir * 5, -lift * 12 + (1 - lift) * 3);
+      ctx.rotate(angle);
+      ctx.scale(cut.dir, .41 + .59 * lift);
+      ctx.globalAlpha = (1 - smooth((t - .54) / .46)) * (cut.pressMs ? 1 : .72);
+      drawChefKnifeVisual(ctx, length + 18, height, skin, t, lift, false, true);
+      ctx.restore();
+    }
+
+    function spawnCutSparks(cutResult, slabRect, skin, integral, tint) {
+      var count = cutResult.level <= 2 ? 10 : 3;
       var now = Platform.now();
       for (var i = 0; i < count; i++) {
         var frac = 0.06 + Math.random() * 0.88;
@@ -1045,9 +829,9 @@
           rgb = integral ? integral.getAverageRGB(clamp(cutResult.pos - 0.02, 0, 0.98), frac, clamp(cutResult.pos + 0.02, 0.02, 1), clamp(frac + 0.02, 0.02, 1)) : null;
         }
 
-        var isJellyDrop = Math.random() < 0.55 && !!rgb;
+        var isJellyDrop = Math.random() < .85 && !!rgb;
         var color = isJellyDrop
-          ? 'rgb(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ')'
+          ? cutResult.level < 3 ? 'rgb(' + tint.join(',') + ')' : 'rgb(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ')'
           : skin.sparkColors[Math.floor(Math.random() * skin.sparkColors.length)];
 
         particles.push({
@@ -1067,33 +851,17 @@
       if (particles.length > 100) {
         particles.splice(0, particles.length - 100);
       }
-
-      // Inject juicy DUANG-DUANG jelly physics impulse + tactile shake!
-      triggerCutJellyImpulse(cutResult);
-      shakeAmp = Math.max(shakeAmp, cutResult.level <= 2 ? 3.8 : 1.9);
-    }
-
-    function spawnFloatingText(text, x, y, color, size) {
-      floatingTexts.push({
-        text: text,
-        x: x,
-        y: y,
-        color: color || '#FFFFFF',
-        size: size || 20,
-        born: Platform.now(),
-        life: 750
-      });
     }
 
     function spawnCompletionConfetti(slabRect) {
       confetti = [];
-      var colors = ['#FFE066', '#FF6B6B', '#4ECDC4', '#FFFFFF', '#FFA94D', '#74C0FC'];
+      var colors = ['#FFE89D', '#FF9485', '#FFFFFF'];
       var now = Platform.now();
-      for (var i = 0; i < 48; i++) {
+      for (var i = 0; i < 24; i++) {
         var angle = -Math.PI * 0.5 + (Math.random() - 0.5) * 1.9;
         var speed = 150 + Math.random() * 260;
         confetti.push({
-          x: slabRect.x + slabRect.w * (0.2 + Math.random() * 0.6),
+          x: slabRect.x + slabRect.w * (i % 2 ? .12 : .88),
           y: slabRect.y + slabRect.h * 0.45,
           vx: Math.cos(angle) * speed,
           vy: Math.sin(angle) * speed - 60,
@@ -1103,18 +871,16 @@
           vrot: (Math.random() - 0.5) * 12,
           color: colors[i % colors.length],
           born: now,
-          life: 1600 + Math.random() * 900
+          life: 850 + Math.random() * 500
         });
       }
-      // Final celebratory DUANG bounce!
-      jelly.squashV = -2.2;
     }
 
     function clearEffects() {
       particles = [];
-      floatingTexts = [];
+      touch = null;
       confetti = [];
-      shakeAmp = 0;
+      jelly.lastTime = 0;
       jelly.squash = 0;
       jelly.squashV = 0;
       jelly.shearX = 0;
@@ -1154,297 +920,45 @@
       }
       ctx.drawImage(woodBgCanvas, 0, 0, w, h);
 
-      if (!integral) {
-        drawGlossyTile(ctx, slabRect.x, slabRect.y, slabRect.w, slabRect.h, { r: 124, g: 120, b: 116 }, 'high', 1, 1, 0, 0);
-        return;
-      }
-
-      // Micro tactile shake decay
-      var sx = 0, sy = 0;
-      if (shakeAmp > 0.15) {
-        sx = (Math.random() - 0.5) * shakeAmp * 2;
-        sy = (Math.random() - 0.5) * shakeAmp * 2;
-        shakeAmp *= 0.78;
-      } else {
-        shakeAmp = 0;
-      }
-
-      ctx.save();
-      ctx.translate(sx, sy);
-
+      if (!integral) return;
       var st = engine.state;
-      var cols = st.cols;
-      var rows = st.rows;
-      var totalTiles = cols.length * rows.length;
+      var totalTiles = st.cols.length * st.rows.length;
+      var tint = params.jellyTint || [253, 67, 92];
+      ctx.save();
+      ctx.save();
+      var cx = slabRect.x + slabRect.w * .5;
+      var cy = slabRect.y + slabRect.h * .5;
+      ctx.translate(cx, cy);
+      ctx.transform(1 - jelly.squash, jelly.shearY, jelly.shearX, 1 + jelly.squash, 0, 0);
+      ctx.translate(-cx, -cy);
 
-      // Volume-preserving global jelly squash/stretch + shear!
-      var gSq = clamp(jelly.squash, -0.14, 0.14);
-      var gScaleX = 1 - gSq;
-      var gScaleY = 1 + gSq;
-      var gShearX = clamp(jelly.shearX, -0.09, 0.09);
-      var gShearY = clamp(jelly.shearY, -0.09, 0.09);
-
-      // 2. Render Slab with DUANG-DUANG Jelly Physics
       if (totalTiles <= 256) {
-        var gap = totalTiles === 1 ? 0 : totalTiles <= 4 ? 3.8 : totalTiles <= 16 ? 2.8 : totalTiles <= 64 ? 2.0 : 1.2;
-        var detail = totalTiles <= 64 ? 'high' : 'medium';
-
-        // Per-col & per-row elastic separation AND cascading shockwave squash/stretch!
-        var colOffsets = new Float32Array(cols.length);
-        var rowOffsets = new Float32Array(rows.length);
-        var colWave = new Float32Array(cols.length);
-        var rowWave = new Float32Array(rows.length);
-        var colShear = new Float32Array(cols.length);
-        var rowShear = new Float32Array(rows.length);
-
-        for (var k = 0; k < st.activeCuts.length; k++) {
-          var ac = st.activeCuts[k];
-          var sp = getCutSpread(ac, now);
-          var ageSec = (now - ac.time) / 1000;
-          var waveAmp = ac.level <= 1 ? 0.18 : ac.level <= 3 ? 0.14 : 0.10;
-
-          if (ac.axis === 'v') {
-            for (var ci = 0; ci < cols.length; ci++) {
-              var cm = (cols[ci].a + cols[ci].b) * 0.5;
-              var distC = Math.abs(cm - ac.pos);
-              if (sp > 0.05) {
-                colOffsets[ci] += (cm < ac.pos ? -sp : sp) * Math.exp(-distC * 0.9);
-              }
-              var localTC = ageSec - distC * 0.13;
-              if (localTC > 0 && localTC < 0.78) {
-                var wvC = Math.exp(-5.0 * localTC) * Math.sin(localTC * 26.0) * waveAmp * Math.exp(-distC * 2.6);
-                colWave[ci] += wvC;
-                colShear[ci] += wvC * 0.35 * (ac.dir || 1);
-              }
-            }
-          } else {
-            for (var ri = 0; ri < rows.length; ri++) {
-              var rm = (rows[ri].a + rows[ri].b) * 0.5;
-              var distR = Math.abs(rm - ac.pos);
-              if (sp > 0.05) {
-                rowOffsets[ri] += (rm < ac.pos ? -sp : sp) * Math.exp(-distR * 0.9);
-              }
-              var localTR = ageSec - distR * 0.13;
-              if (localTR > 0 && localTR < 0.78) {
-                var wvR = Math.exp(-5.0 * localTR) * Math.sin(localTR * 26.0) * waveAmp * Math.exp(-distR * 2.6);
-                rowWave[ri] += wvR;
-                rowShear[ri] += wvR * 0.35 * (ac.dir || 1);
-              }
-            }
-          }
-        }
-
-        // Draw each individual bouncy glossy jelly block!
-        for (var r = 0; r < rows.length; r++) {
-          var row = rows[r];
-          var ry = slabRect.y + row.a * slabRect.h + rowOffsets[r] + gap * 0.5;
-          var rh = (row.b - row.a) * slabRect.h - gap;
-          var rowAge = now - row.birth;
-
-          for (var c = 0; c < cols.length; c++) {
-            var col = cols[c];
-            var cx = slabRect.x + col.a * slabRect.w + colOffsets[c] + gap * 0.5;
-            var cw = (col.b - col.a) * slabRect.w - gap;
-            var colAge = now - col.birth;
-
-            // Newly born split-block DUANG elastic birth wobble!
-            var birthWave = 0;
-            var age = Math.min(rowAge, colAge);
-            if (age > 0 && age < 460 && totalTiles > 1) {
-              var bt = age / 1000;
-              birthWave = Math.exp(-6.2 * bt) * Math.sin(bt * 28.0) * 0.10;
-            }
-
-            // Combine global pudding oscillation + local cascading cut wave + birth wobble!
-            var localSq = clamp(rowWave[r] - colWave[c] + birthWave, -0.22, 0.22);
-            var tileScaleX = clamp(gScaleX * (1 + localSq), 0.76, 1.28);
-            var tileScaleY = clamp(gScaleY * (1 - localSq), 0.76, 1.28);
-            var tileSkewX = clamp(gShearX + rowShear[r], -0.14, 0.14);
-            var tileSkewY = clamp(gShearY + colShear[c], -0.14, 0.14);
-
-            var rgb = integral.getAverageRGB(col.a, row.a, col.b, row.b);
-            drawGlossyTile(
-              ctx, cx, ry, Math.max(2, cw), Math.max(2, rh),
-              rgb, detail, tileScaleX, tileScaleY, tileSkewX, tileSkewY
-            );
-          }
-        }
+        drawPieces(ctx, st, integral, slabRect, tint, now);
       } else {
-        // Dense grid (> 256 beads, up to 128x128): Ultra-fast cached slab WITH juicy DUANG-DUANG elastic halves!
         var cache = ensureDenseSlabCache(st, integral, slabRect.w, slabRect.h, dpr);
-        var latestCut = st.activeCuts.length > 0 ? st.activeCuts[st.activeCuts.length - 1] : null;
-        var spread = latestCut ? getCutSpread(latestCut, now) : 0;
-
-        var outerRad = 6;
-        var slabDepth = 9;
-        var slabCx = slabRect.x + slabRect.w * 0.5;
-        var slabCy = slabRect.y + slabRect.h * 0.5;
-
-        ctx.save();
-        // Keep lively DUANG-DUANG jelly sway & squash all the way through 64x64 and 128x128!
-        ctx.translate(slabCx, slabCy);
-        ctx.transform(gScaleX, gShearY * 0.85, gShearX * 0.85, gScaleY, 0, 0);
-        ctx.translate(-slabCx, -slabCy);
-
-        if (latestCut && spread > 0.25) {
-          var halfAgeSec = (now - latestCut.time) / 1000;
-          var halfBounce = Math.exp(-4.8 * halfAgeSec) * Math.sin(halfAgeSec * 27.0) * 0.088;
-
-          if (latestCut.axis === 'h') {
-            var splitY = clamp(latestCut.pos * slabRect.h, 2, slabRect.h - 2);
-            var srcSplitY = clamp(Math.round(latestCut.pos * cache.height), 1, cache.height - 1);
-
-            // Top half with elastic squash recoil
-            ctx.save();
-            var topPivotY = slabRect.y + splitY - spread;
-            ctx.translate(slabCx, topPivotY);
-            ctx.scale(1 + halfBounce, 1 - halfBounce);
-            ctx.translate(-slabCx, -topPivotY);
-
-            ctx.fillStyle = 'rgba(38, 22, 6, 0.24)';
-            roundRectPath(ctx, slabRect.x + 8, slabRect.y - spread + 10, slabRect.w, splitY, outerRad);
-            ctx.fill();
-            ctx.fillStyle = 'rgba(22, 22, 26, 0.72)';
-            ctx.fillRect(slabRect.x + 1, slabRect.y - spread + splitY - 1, slabRect.w - 2, 4);
-            ctx.drawImage(
-              cache,
-              0, 0, cache.width, srcSplitY,
-              slabRect.x, slabRect.y - spread, slabRect.w, splitY
-            );
-            // Freshly sliced glistening wet jelly cross-section edge!
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.36)';
-            ctx.fillRect(slabRect.x + 2, slabRect.y - spread + splitY - 2.2, slabRect.w - 4, 2.2);
-            ctx.restore();
-
-            // Bottom half with opposite elastic squash recoil
-            var botH = slabRect.h - splitY;
-            ctx.save();
-            var botPivotY = slabRect.y + splitY + spread;
-            ctx.translate(slabCx, botPivotY);
-            ctx.scale(1 + halfBounce, 1 - halfBounce);
-            ctx.translate(-slabCx, -botPivotY);
-
-            ctx.fillStyle = 'rgba(38, 22, 6, 0.26)';
-            roundRectPath(ctx, slabRect.x + 8, slabRect.y + splitY + spread + 10, slabRect.w, botH, outerRad);
-            ctx.fill();
-            ctx.fillStyle = 'rgba(18, 18, 22, 0.78)';
-            roundRectPath(ctx, slabRect.x + 2, slabRect.y + splitY + spread + slabDepth * 0.65, slabRect.w, botH, outerRad);
-            ctx.fill();
-            ctx.drawImage(
-              cache,
-              0, srcSplitY, cache.width, cache.height - srcSplitY,
-              slabRect.x, slabRect.y + splitY + spread, slabRect.w, botH
-            );
-            ctx.restore();
-          } else {
-            var splitX = clamp(latestCut.pos * slabRect.w, 2, slabRect.w - 2);
-            var srcSplitX = clamp(Math.round(latestCut.pos * cache.width), 1, cache.width - 1);
-
-            // Left half
-            ctx.save();
-            var leftPivotX = slabRect.x + splitX - spread;
-            ctx.translate(leftPivotX, slabCy);
-            ctx.scale(1 - halfBounce, 1 + halfBounce);
-            ctx.translate(-leftPivotX, -slabCy);
-
-            ctx.fillStyle = 'rgba(38, 22, 6, 0.25)';
-            roundRectPath(ctx, slabRect.x - spread + 8, slabRect.y + 10, splitX, slabRect.h, outerRad);
-            ctx.fill();
-            ctx.fillStyle = 'rgba(18, 18, 22, 0.74)';
-            roundRectPath(ctx, slabRect.x - spread + 2, slabRect.y + slabDepth * 0.65, splitX, slabRect.h, outerRad);
-            ctx.fill();
-            ctx.drawImage(
-              cache,
-              0, 0, srcSplitX, cache.height,
-              slabRect.x - spread, slabRect.y, splitX, slabRect.h
-            );
-            ctx.restore();
-
-            // Right half
-            var rightW = slabRect.w - splitX;
-            ctx.save();
-            var rightPivotX = slabRect.x + splitX + spread;
-            ctx.translate(rightPivotX, slabCy);
-            ctx.scale(1 - halfBounce, 1 + halfBounce);
-            ctx.translate(-rightPivotX, -slabCy);
-
-            ctx.fillStyle = 'rgba(38, 22, 6, 0.26)';
-            roundRectPath(ctx, slabRect.x + splitX + spread + 8, slabRect.y + 10, rightW, slabRect.h, outerRad);
-            ctx.fill();
-            ctx.fillStyle = 'rgba(18, 18, 22, 0.78)';
-            roundRectPath(ctx, slabRect.x + splitX + spread + 2, slabRect.y + slabDepth * 0.65, rightW, slabRect.h, outerRad);
-            ctx.fill();
-            ctx.drawImage(
-              cache,
-              srcSplitX, 0, cache.width - srcSplitX, cache.height,
-              slabRect.x + splitX + spread, slabRect.y, rightW, slabRect.h
-            );
-            ctx.restore();
-          }
-        } else {
-          ctx.fillStyle = 'rgba(36, 20, 6, 0.28)';
-          roundRectPath(ctx, slabRect.x + 9, slabRect.y + 12, slabRect.w, slabRect.h, outerRad);
-          ctx.fill();
-
-          ctx.fillStyle = 'rgba(20, 20, 26, 0.78)';
-          roundRectPath(ctx, slabRect.x + 2, slabRect.y + slabDepth * 0.75, slabRect.w, slabRect.h, outerRad);
-          ctx.fill();
-
-          ctx.drawImage(cache, slabRect.x, slabRect.y, slabRect.w, slabRect.h);
-
-          // Keep full 3D jelly micro-bead clarity on completion (only crossfade to flat HD photo when user clicks "看高清原图"!)
-          if (hdRevealAlpha > 0.01 && integral.hdCanvas) {
-            ctx.save();
-            roundRectPath(ctx, slabRect.x, slabRect.y, slabRect.w, slabRect.h, outerRad);
-            ctx.clip();
-            ctx.globalAlpha = clamp(hdRevealAlpha, 0, 1);
-            ctx.drawImage(integral.hdCanvas, slabRect.x, slabRect.y, slabRect.w, slabRect.h);
-            ctx.restore();
-          }
-
-          if (st.completed) {
-            var sinceDone = now - st.completedAt;
-            if (sinceDone < 1100) {
-              var stp = sinceDone / 1100;
-              ctx.save();
-              roundRectPath(ctx, slabRect.x, slabRect.y, slabRect.w, slabRect.h, outerRad);
-              ctx.clip();
-              var shX = slabRect.x - slabRect.w * 0.5 + stp * slabRect.w * 2.2;
-              var shGrad = ctx.createLinearGradient(shX - 70, slabRect.y, shX + 70, slabRect.y + slabRect.h * 0.6);
-              shGrad.addColorStop(0, 'rgba(255,255,255,0)');
-              shGrad.addColorStop(0.5, 'rgba(255,255,255,0.45)');
-              shGrad.addColorStop(1, 'rgba(255,255,255,0)');
-              ctx.fillStyle = shGrad;
-              ctx.fillRect(slabRect.x, slabRect.y, slabRect.w, slabRect.h);
-              ctx.restore();
-            }
-          }
-        }
-        ctx.restore();
+        ctx.fillStyle = 'rgba(42,18,8,.2)';
+        roundRectPath(ctx, slabRect.x + 3, slabRect.y + 7, slabRect.w, slabRect.h, 9);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(43,24,18,.6)';
+        roundRectPath(ctx, slabRect.x, slabRect.y + 3, slabRect.w, slabRect.h, 8);
+        ctx.fill();
+        drawBeadWave(ctx, cache, slabRect, st, now);
       }
+      if (touch && !st.completed) drawTouch(ctx, slabRect, now);
+      if (st.completed) drawReveal(ctx, slabRect, integral.hdCanvas, hdRevealAlpha, params.autoReveal);
+      ctx.restore();
 
       // 3. Subtle dotted cut guide & animated onboarding gesture
       if (showGuide && !st.completed && !isHoldingRapid) {
         var guide = engine.getNextGuide();
         if (guide) {
-          drawCutGuide(ctx, guide, slabRect, now, st.totalCutsDone === 0);
+          drawCutGuide(ctx, guide, slabRect, now, st.totalCutsDone === 0, h);
         }
       }
 
-      // 4. Real 3D Forged Chef Knife (active chopping OR resting ready beside the jelly!)
-      var activeBladeCut = null;
-      for (var bi = st.activeCuts.length - 1; bi >= 0; bi--) {
-        var cand = st.activeCuts[bi];
-        if (now - cand.time < (cand.bladeDuration || 220)) {
-          activeBladeCut = cand;
-          break;
-        }
-      }
-      if (activeBladeCut) {
-        drawKnifeBlade(ctx, activeBladeCut, slabRect, skin, now);
-      } else if (!st.completed) {
-        drawRestingKnife(ctx, slabRect, skin, now, w);
-      }
+      // Leave the whole surface visible between cuts.
+      var activeBladeCut = st.activeCuts[st.activeCuts.length - 1];
+      if (activeBladeCut) drawKnifeBlade(ctx, activeBladeCut, slabRect, skin, now);
 
       // 5. Finger swipe metallic trail
       if (swipeTrail && swipeTrail.length > 1) {
@@ -1524,51 +1038,11 @@
         ctx.restore();
       }
 
-      // 8. "完成啦！" iconic centerpiece overlay
-      if (st.completed && hdRevealAlpha < 0.35) {
-        var elapsed = now - st.completedAt;
-        var popT = clamp(elapsed / 360, 0, 1);
-        var scale = popT < 1 ? 0.55 + Math.sin(popT * Math.PI * 0.65) * 0.52 : 1;
-        ctx.save();
-        ctx.translate(slabRect.x + slabRect.w * 0.5, slabRect.y + slabRect.h * 0.46);
-        ctx.scale(scale, scale);
-        ctx.globalAlpha = (1 - hdRevealAlpha * 2.8) * clamp(elapsed / 180, 0, 1);
-        ctx.font = '900 44px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.38)';
-        ctx.shadowBlur = 14;
-        ctx.shadowOffsetY = 3;
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
-        ctx.fillText('完成啦！', 0, 0);
-        ctx.restore();
-      }
-
-      // 9. Floating resolution / combo toasts
-      for (var fi = floatingTexts.length - 1; fi >= 0; fi--) {
-        var ft = floatingTexts[fi];
-        var fAge = (now - ft.born) / ft.life;
-        if (fAge >= 1) {
-          floatingTexts.splice(fi, 1);
-          continue;
-        }
-        ctx.save();
-        ctx.globalAlpha = fAge < 0.2 ? fAge / 0.2 : 1 - (fAge - 0.2) / 0.8;
-        ctx.font = '800 ' + ft.size + 'px "PingFang SC", "Microsoft YaHei", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.shadowColor = 'rgba(0,0,0,0.42)';
-        ctx.shadowBlur = 8;
-        ctx.fillStyle = ft.color;
-        ctx.fillText(ft.text, ft.x, ft.y - fAge * 36);
-        ctx.restore();
-      }
-
       ctx.restore();
     }
 
-    function drawCutGuide(ctx, guide, slabRect, now, showHand) {
-      var pulse = 0.45 + Math.sin(now * 0.006) * 0.30;
+    function drawCutGuide(ctx, guide, slabRect, now, showHand, height) {
+      var pulse = .52 + Math.sin(now * .004) * .14;
       ctx.save();
       ctx.strokeStyle = 'rgba(255, 255, 255, ' + pulse.toFixed(3) + ')';
       ctx.lineWidth = 2.2;
@@ -1601,7 +1075,9 @@
         if (guide.axis === 'h') py = gy0;
         if (guide.axis === 'v') px = gx0;
 
-        ctx.globalAlpha = alpha * 0.92;
+        ctx.globalAlpha = .94;
+        ctx.save();
+        ctx.globalAlpha = alpha * .92;
         ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
         ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
         ctx.shadowBlur = 10;
@@ -1615,11 +1091,14 @@
         ctx.arc(px, py, 16 + Math.sin(now * 0.01) * 3, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.shadowBlur = 0;
-        var pillW = 224;
+        ctx.restore();
+        var pillW = 218;
         var pillH = 34;
         var pillX = slabRect.x + (slabRect.w - pillW) * 0.5;
-        var pillY = slabRect.y + slabRect.h * 0.76;
+        var pillY = slabRect.y + slabRect.h + 25;
+        if (pillY + pillH > height - 90) {
+          pillY = slabRect.y + slabRect.h * .76;
+        }
         ctx.fillStyle = 'rgba(24, 18, 12, 0.66)';
         roundRectPath(ctx, pillX, pillY, pillW, pillH, 17);
         ctx.fill();
@@ -1639,7 +1118,6 @@
       drawChefKnifeVisual: drawChefKnifeVisual,
       pokeJelly: pokeJelly,
       spawnCutSparks: spawnCutSparks,
-      spawnFloatingText: spawnFloatingText,
       spawnCompletionConfetti: spawnCompletionConfetti,
       clearEffects: clearEffects,
       invalidateCache: invalidateCache

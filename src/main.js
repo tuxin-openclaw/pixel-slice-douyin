@@ -79,8 +79,8 @@
       }
 
       // Compute generous centered 3:4 / 4:5 portrait slab that adapts smoothly to any viewport (mobile or desktop!)
-      var topReserve = safeTop + 96;
-      var botReserve = safeBottom + 94;
+      var topReserve = safeTop + 120;
+      var botReserve = safeBottom + 114;
       var availH = Math.max(200, height - topReserve - botReserve);
       var maxSlabW = Math.min(width - 36, 520);
       var slabAspect = 0.78;
@@ -114,6 +114,8 @@
     var isPeekingHD = false;
     var hdToggleLocked = false;
     var hdRevealAlpha = 0;
+    var autoReveal = false;
+    var impacts = [];
     var isRecording = false;
     var loadToken = 0; // Prevents stale async loads from overwriting newer level selections
 
@@ -144,6 +146,11 @@
         if (Levels.KNIFE_SKINS[i].id === save.skinId) return Levels.KNIFE_SKINS[i];
       }
       return Levels.KNIFE_SKINS[0];
+    }
+
+    var customTint = [255, 105, 73];
+    function getJellyTint() {
+      return isCustom ? customTint : Levels.LEVELS[currentLevelIndex].jellyTint;
     }
 
     function getTheme() {
@@ -240,12 +247,7 @@
       isCustom = false;
       var lvl = Levels.LEVELS[idx];
       var myToken = ++loadToken;
-      isPeekingHD = false;
-      hdToggleLocked = false;
-      hdRevealAlpha = 0;
-      stopRapidHold();
-      renderer.clearEffects();
-      renderer.invalidateCache();
+      clearBoardEffects();
       engine.reset(lvl.targetLevel);
       // Cute welcome jelly DUANG bounce on level enter!
       renderer.pokeJelly(0.75, 0.35, -0.2);
@@ -289,12 +291,7 @@
             isCustom = true;
             customName = res.name || '我的照片';
             activeModal = null;
-            isPeekingHD = false;
-            hdToggleLocked = false;
-            hdRevealAlpha = 0;
-            stopRapidHold();
-            renderer.clearEffects();
-            renderer.invalidateCache();
+            clearBoardEffects();
             engine.reset(7); // Ultra-sharp 128x128 for user photos!
             currentIntegral = IntegralImage.createFromImage(img, 384, 480);
             ui.showToast('照片已就绪，开始切出高清大图！');
@@ -308,39 +305,46 @@
     // Cut feedback handler (Audio + Haptics + Sparks + Level Progress)
     function handleCutResult(res) {
       if (!res) return;
-      var skin = getSkin();
-      Audio.playSlice(res.combo, res.densityRatio);
-      Platform.vibrate(res.level <= 1 ? 'medium' : 'light');
-      renderer.spawnCutSparks(res, slabRect, skin, currentIntegral);
-
-      if (res.stageUp && !res.justCompleted) {
-        Audio.playStageUp();
-        renderer.spawnFloatingText(
-          engine.getResolutionLabel() + ' 像素',
-          slabRect.x + slabRect.w * 0.5,
-          slabRect.y + slabRect.h * 0.34,
-          '#FFF4D2',
-          22
-        );
+      var cut = res.cutEffect;
+      if (cut.pressMs) {
+        impacts.push({ at: cut.time + cut.pressMs, result: res });
+      } else {
+        playImpact(res);
       }
-
-      if (res.justCompleted) {
-        stopRapidHold();
-        Audio.playComplete();
-        Platform.vibrate('heavy');
-        renderer.spawnCompletionConfetti(slabRect);
-
-        if (!isCustom) {
-          var lvl = Levels.LEVELS[currentLevelIndex];
-          save.clearedIds[lvl.id] = true;
-          if (lvl.id + 1 > save.unlockedMaxId && lvl.id < Levels.LEVELS.length) {
-            save.unlockedMaxId = lvl.id + 1;
-          }
-          saveProgress();
-        }
+      if (!res.justCompleted) return;
+      stopRapidHold();
+      hdToggleLocked = isPeekingHD = autoReveal = true;
+      if (!isCustom) {
+        var lvl = Levels.LEVELS[currentLevelIndex];
+        save.clearedIds[lvl.id] = true;
+        save.unlockedMaxId = Math.max(save.unlockedMaxId, Math.min(Levels.LEVELS.length, lvl.id + 1));
+        saveProgress();
       }
     }
 
+    function playImpact(res) {
+      var skin = getSkin();
+      Audio.playSlice(res.combo, res.densityRatio);
+      Platform.vibrate(res.justCompleted ? 'heavy' : res.level <= 1 ? 'medium' : 'light');
+      renderer.spawnCutSparks(res, slabRect, skin, currentIntegral, getJellyTint());
+
+      if (res.stageUp && !res.justCompleted) Audio.playStageUp();
+      if (res.justCompleted) {
+        Audio.playComplete();
+        renderer.spawnCompletionConfetti(slabRect);
+      }
+    }
+
+    function clearBoardEffects() {
+      impacts.length = 0;
+      autoReveal = hdToggleLocked = isPeekingHD = false;
+      hdRevealAlpha = 0;
+      stopRapidHold();
+      renderer.clearEffects();
+      renderer.invalidateCache();
+    }
+
+    // ============================================================
     // Pointer / Gesture Controller (Free Swipe + Tap + Hold-to-ASMR-Rapid-Slice)
     var pointerDown = false;
     var pointerMode = null; // 'board' | 'rapid_btn' | 'peek_btn' | 'ui'
@@ -387,17 +391,14 @@
         saveProgress();
         ui.showToast(save.muted ? '已关闭音效' : '已开启 ASMR 音效', 1200);
       } else if (id === 'toggle_hd') {
+        autoReveal = false;
         hdToggleLocked = !hdToggleLocked;
         isPeekingHD = hdToggleLocked;
       } else if (id === 'reset_board') {
         if (currentIntegral) {
-          isPeekingHD = false;
-          hdToggleLocked = false;
-          hdRevealAlpha = 0;
-          renderer.clearEffects();
-          renderer.invalidateCache();
+          clearBoardEffects();
           engine.reset(engine.state.maxLevel);
-          ui.showToast('已重置为整块色块', 1100);
+          ui.showToast('果冻已复原', 1100);
         } else if (!isCustom) {
           loadLevelByIndex(currentLevelIndex);
         }
@@ -512,7 +513,7 @@
         if (currentIntegral && !engine.state.completed && isInsideSlabArea(x, y)) {
           var relX = ((x - slabRect.x) / slabRect.w - 0.5) * 2;
           var relY = ((y - slabRect.y) / slabRect.h - 0.5) * 2;
-          renderer.pokeJelly(0.55, relX, relY);
+          renderer.pokeJelly(0.55, relX, relY, lastUserActionAt);
         }
       },
 
@@ -531,6 +532,9 @@
         var dist = Math.sqrt(dx * dx + dy * dy);
         var threshold = swipeTriggeredCount === 0 ? 22 : 44;
 
+        // A deliberate stroke through a large piece should cut it only once.
+        // Long presses and fine grids still perform successive cuts.
+        if (swipeTriggeredCount && engine.state.cols.length * engine.state.rows.length < 64) return;
         if (dist >= threshold && !isHoldingRapid) {
           var axis = Math.abs(dx) >= Math.abs(dy) ? 'h' : 'v';
           var dir = axis === 'h' ? (dx >= 0 ? 1 : -1) : (dy >= 0 ? 1 : -1);
@@ -633,7 +637,7 @@
         nextRapidAt = now;
       }
 
-      // Drive ASMR rapid-slice sequential march (exact Reference Image 2 vibe, brisk all the way to 128x128!)
+      // Larger pieces have time to part. Dense passes advance in batches.
       if (isHoldingRapid && !engine.state.completed && currentIntegral) {
         if (now >= nextRapidAt) {
           var axis = engine.getSuggestedAxis();
@@ -663,6 +667,10 @@
         handleCutResult(queuedResults[q]);
       }
 
+      for (var i = impacts.length - 1; i >= 0; i--) {
+        if (now >= impacts[i].at) playImpact(impacts.splice(i, 1)[0].result);
+      }
+
       // Smoothly prune expired swipe trail points
       while (swipeTrail.length > 0 && now - swipeTrail[0].t > 190) {
         swipeTrail.shift();
@@ -670,7 +678,12 @@
 
       // Smooth HD reveal crossfade
       var targetHD = isPeekingHD && engine.state.completed ? 1 : 0;
-      hdRevealAlpha += (targetHD - hdRevealAlpha) * 0.22;
+      if (autoReveal) {
+        hdRevealAlpha = Math.max(0, Math.min(1, (now - engine.state.completedAt - 290) / 1120));
+        if (hdRevealAlpha === 1) autoReveal = false;
+      } else {
+        hdRevealAlpha += (targetHD - hdRevealAlpha) * 0.22;
+      }
       if (Math.abs(hdRevealAlpha - targetHD) < 0.005) hdRevealAlpha = targetHD;
 
       // Render Frame
@@ -695,6 +708,8 @@
         swipeTrail: swipeTrail,
         showGuide: showGuide,
         hdRevealAlpha: hdRevealAlpha,
+        autoReveal: autoReveal,
+        jellyTint: getJellyTint(),
         isHoldingRapid: isHoldingRapid
       });
 
