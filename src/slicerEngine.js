@@ -227,8 +227,8 @@
 
       // Separate crisp 3D knife chop duration vs lingering spring "duang-duang" jelly wobble duration!
       var bladeDuration = minLvlBefore <= 1 ? 300 : minLvlBefore <= 3 ? 240 : 185;
-      var wobbleDuration = minLvlBefore <= 1 ? 780 : minLvlBefore <= 3 ? 660 : 520;
-      var spreadPx = minLvlBefore === 0 ? 22 : minLvlBefore === 1 ? 17 : minLvlBefore === 2 ? 13 : minLvlBefore === 3 ? 10 : minLvlBefore === 4 ? 7.5 : 5.5;
+      var wobbleDuration = minLvlBefore <= 1 ? 780 : minLvlBefore <= 3 ? 680 : 580;
+      var spreadPx = minLvlBefore === 0 ? 22 : minLvlBefore === 1 ? 17 : minLvlBefore === 2 ? 14 : minLvlBefore === 3 ? 11.5 : minLvlBefore === 4 ? 9.5 : 7.5;
 
       var cutEffect = {
         axis: axis,

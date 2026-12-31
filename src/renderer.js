@@ -89,31 +89,41 @@
   }
 
   /**
-   * Procedurally bakes analytical 3D SDF ray-traced translucent jelly lighting maps ONCE at startup (~10ms):
-   *  - shadowMap: silky soft blurred directional cast shadow
-   *  - shadeMap:  smooth 3D curved dome shading + bottom-right bevel depth + rim AO
-   *  - sssMap:    translucent internal subsurface scattering & bottom-right caustic focus
-   *  - specMap:   wet Fresnel rolled rim + dual-lobe Blinn-Phong gloss + softbox studio reflections
+   * Procedurally bakes clean-edge 3D rounded-bevel jelly material maps ONCE at startup (~8ms):
+   *  - Center stays 100% pure crisp true color (zero cloudy/milky haze!)
+   *  - Outer 19% rounded edge has silky C2 3D rolled bevel volume + crisp corner specular pills!
+   *  - Also bakes a reusable 32x32 `microBeadMap` so 32x32, 64x64, and 128x128 beads ALL keep
+   *    genuine 3D rounded jelly edge volume via zero-drift pattern tiling!
    */
   function bakeJellyMaterialMaps() {
     var S = 144;
+    var R_CORNER = 0.20;
+    var BEVEL_W = 0.19;
+    var bx = 1 - R_CORNER;
+    var by = 1 - R_CORNER;
     var Z = new Float32Array(S * S);
     var MASK = new Float32Array(S * S);
-    var RP = new Float32Array(S * S);
+    var DIST = new Float32Array(S * S);
     var pxW = 2 / S;
 
     for (var y = 0; y < S; y++) {
       var v = ((y + 0.5) / S) * 2 - 1;
-      var avP = Math.pow(Math.abs(v), SUPER_P);
+      var qy = Math.abs(v) - by;
       for (var x = 0; x < S; x++) {
         var u = ((x + 0.5) / S) * 2 - 1;
-        var rp = Math.pow(Math.pow(Math.abs(u), SUPER_P) + avP, 1 / SUPER_P);
+        var qx = Math.abs(u) - bx;
+        var outD = Math.sqrt(Math.max(qx, 0) * Math.max(qx, 0) + Math.max(qy, 0) * Math.max(qy, 0));
+        var inD = Math.min(Math.max(qx, qy), 0);
+        var sd = outD + inD - R_CORNER;
         var idx = y * S + x;
-        RP[idx] = rp;
-        MASK[idx] = clamp((1 - rp) / (pxW * 1.6) + 0.5, 0, 1);
-        if (rp < 1) {
-          var t = clamp(rp, 0, 0.9999);
-          Z[idx] = Math.pow(1 - Math.pow(t, 4.2), 0.46) * 0.86 + (1 - 0.35 * (u * u + v * v)) * 0.14;
+        MASK[idx] = clamp((-sd) / (pxW * 1.45) + 0.5, 0, 1);
+        var d = Math.max(0, -sd);
+        DIST[idx] = d;
+        if (d > 0) {
+          // C2 quintic rolled edge bevel: flat clean true-color center, crisp 3D rounded border!
+          var t = clamp(d / BEVEL_W, 0, 1);
+          var sm = t * t * t * (t * (t * 6 - 15) + 10);
+          Z[idx] = Math.pow(sm, 0.55) * 0.96 + (1 - 0.05 * (u * u + v * v)) * 0.04;
         }
       }
     }
@@ -123,24 +133,16 @@
       return [a / l, b / l, c / l];
     }
 
-    var L1 = norm3(-0.52, -0.62, 0.59);
+    var L1 = norm3(-0.55, -0.62, 0.56);
     var H1 = norm3(L1[0], L1[1], L1[2] + 1.0);
-    var H2 = norm3(-0.20, -0.35, 1.35);
 
     var shadeCanvas = Platform.createOffscreenCanvas(S, S);
-    var sssCanvas = Platform.createOffscreenCanvas(S, S);
     var specCanvas = Platform.createOffscreenCanvas(S, S);
-
     var shadeCtx = shadeCanvas.getContext('2d');
-    var sssCtx = sssCanvas.getContext('2d');
     var specCtx = specCanvas.getContext('2d');
-
     var shadeImg = shadeCtx.createImageData(S, S);
-    var sssImg = sssCtx.createImageData(S, S);
     var specImg = specCtx.createImageData(S, S);
-
     var sd = shadeImg.data;
-    var ss = sssImg.data;
     var sp = specImg.data;
 
     for (var py = 0; py < S; py++) {
@@ -156,56 +158,37 @@
         var xm = px > 0 ? px - 1 : 0;
         var xp = px < S - 1 ? px + 1 : S - 1;
 
-        var dzdx = (Z[py * S + xp] - Z[py * S + xm]) * (S * 0.18);
-        var dzdy = (Z[yp * S + px] - Z[ym * S + px]) * (S * 0.18);
+        var dzdx = (Z[py * S + xp] - Z[py * S + xm]) * (S * 0.14);
+        var dzdy = (Z[yp * S + px] - Z[ym * S + px]) * (S * 0.14);
         var invL = 1 / Math.sqrt(dzdx * dzdx + dzdy * dzdy + 1);
         var nx = -dzdx * invL;
         var ny = -dzdy * invL;
         var nz = invL;
-        var rp2 = RP[idx2];
+        var d2 = DIST[idx2];
+        var edgeFactor = clamp(1 - d2 / (BEVEL_W * 1.15), 0, 1);
 
-        // 1. Curved 3D bevel shade + ambient occlusion rim
+        // 1. Clean 3D edge bevel shading ONLY along rim (center alpha = 0 -> crystal pure color!)
         var ndotl = nx * L1[0] + ny * L1[1] + nz * L1[2];
-        var wrap = clamp((ndotl + 0.65) / 1.65, 0, 1);
-        var brShadow = clamp(nx * 0.62 + ny * 0.62, 0, 1) * (1 - nz);
-        var rimAO = clamp((rp2 - 0.90) / 0.10, 0, 1) * 0.28;
-        var shadeVal = 0.70 + 0.34 * wrap - brShadow * 0.36 - rimAO;
-        var darkAlpha = clamp(1 - shadeVal, 0, 0.72) * a;
+        var darkEdge = clamp(-ndotl * 0.85 + 0.16, 0, 1) * (1 - nz) * 0.72;
+        var rimAO = clamp((0.036 - d2) / 0.036, 0, 1) * 0.24;
+        var darkAlpha = clamp(darkEdge + rimAO, 0, 0.70) * a;
 
         var p4 = idx2 * 4;
-        sd[p4] = 16;
+        sd[p4] = 14;
         sd[p4 + 1] = 10;
-        sd[p4 + 2] = 22;
+        sd[p4 + 2] = 18;
         sd[p4 + 3] = Math.round(darkAlpha * 255);
 
-        // 2. Internal translucent subsurface scattering (SSS) & bottom-right caustic focus glow!
-        var dxB = (uu - 0.26) / 0.58;
-        var dyB = (vv - 0.28) / 0.58;
-        var brBelly = Math.exp(-(dxB * dxB + dyB * dyB));
-        var dArc = (rp2 - 0.84) / 0.11;
-        var causticArc = Math.exp(-(dArc * dArc)) * clamp(uu * 0.65 + vv * 0.65 + 0.18, 0, 1);
-        var sssAlpha = clamp((brBelly * 0.18 + causticArc * 0.34) * a, 0, 0.55);
+        // 2. Crisp rolled top-left 3D edge highlight + clean studio reflection pills (zero milky center!)
+        var tlEdge = clamp(-nx * 0.72 - ny * 0.72, 0, 1) * (1 - nz) * 0.62;
+        var ndoth = Math.max(0, nx * H1[0] + ny * H1[1] + nz * H1[2]);
+        var spec = Math.pow(ndoth, 65) * 0.50 * edgeFactor;
 
-        ss[p4] = 255;
-        ss[p4 + 1] = 248;
-        ss[p4 + 2] = 240;
-        ss[p4 + 3] = Math.round(sssAlpha * 255);
+        var p1 = Math.exp(-(Math.pow((uu + 0.42) / 0.28, 6) + Math.pow((vv + 0.86) / 0.032, 2))) * 0.78;
+        var p2 = Math.exp(-(Math.pow((uu + 0.86) / 0.030, 2) + Math.pow((vv + 0.58) / 0.11, 6))) * 0.58;
+        var p3 = Math.exp(-(Math.pow((uu - 0.54) / 0.20, 6) + Math.pow((vv - 0.87) / 0.028, 2))) * 0.24;
 
-        // 3. Wet gelatin Fresnel rolled rim + dual-lobe Blinn-Phong specular + studio softbox pills
-        var fresnel = Math.pow(1 - clamp(nz, 0, 1), 2.15);
-        var tlMask = clamp(-nx * 0.72 - ny * 0.72 + 0.22, 0, 1);
-        var rimLight = fresnel * tlMask * 0.72;
-
-        var ndoth1 = Math.max(0, nx * H1[0] + ny * H1[1] + nz * H1[2]);
-        var ndoth2 = Math.max(0, nx * H2[0] + ny * H2[1] + nz * H2[2]);
-        var specWet = Math.pow(ndoth1, 16) * 0.20 + Math.pow(ndoth1, 105) * 0.58 + Math.pow(ndoth2, 10) * 0.11;
-
-        var p1 = Math.exp(-(Math.pow((uu + 0.36) / 0.31, 4) + Math.pow((vv + 0.82) / 0.042, 2))) * 0.84;
-        var p2 = Math.exp(-(Math.pow((uu + 0.82) / 0.038, 2) + Math.pow((vv + 0.48) / 0.13, 4))) * 0.64;
-        var p3 = Math.exp(-(Math.pow((uu - 0.46) / 0.22, 4) + Math.pow((vv - 0.82) / 0.036, 2))) * 0.34;
-        var domeSheen = Math.exp(-(Math.pow((uu + 0.28) / 0.62, 2) + Math.pow((vv + 0.32) / 0.48, 2))) * 0.13;
-
-        var whiteSpec = clamp(rimLight + specWet + p1 + p2 + p3 + domeSheen, 0, 0.96) * a;
+        var whiteSpec = clamp(tlEdge + spec + p1 + p2 + p3, 0, 0.90) * a;
         sp[p4] = 255;
         sp[p4 + 1] = 255;
         sp[p4 + 2] = 255;
@@ -214,23 +197,23 @@
     }
 
     shadeCtx.putImageData(shadeImg, 0, 0);
-    sssCtx.putImageData(sssImg, 0, 0);
     specCtx.putImageData(specImg, 0, 0);
 
-    // 4. Soft blurred directional cast shadow sprite (eliminates harsh blocky drop shadows!)
-    var SH = 120;
+    // 3. Soft blurred directional cast shadow sprite
+    var SH = 112;
     var shadowCanvas = Platform.createOffscreenCanvas(SH, SH);
     var shCtx = shadowCanvas.getContext('2d');
     var shImg = shCtx.createImageData(SH, SH);
     var shD = shImg.data;
     for (var sy = 0; sy < SH; sy++) {
-      var sv = ((sy + 0.5) / SH) * 2.36 - 1.18;
-      var asvP = Math.pow(Math.abs(sv), SUPER_P);
+      var sv = ((sy + 0.5) / SH) * 2.32 - 1.16;
+      var qsy = Math.abs(sv) - by;
       for (var sx = 0; sx < SH; sx++) {
-        var su = ((sx + 0.5) / SH) * 2.36 - 1.18;
-        var srp = Math.pow(Math.pow(Math.abs(su), SUPER_P) + asvP, 1 / SUPER_P);
-        var sa = clamp((1.14 - srp) / 0.32, 0, 1);
-        sa = sa * sa * 0.34;
+        var su = ((sx + 0.5) / SH) * 2.32 - 1.16;
+        var qsx = Math.abs(su) - bx;
+        var sdSh = Math.sqrt(Math.max(qsx, 0) * Math.max(qsx, 0) + Math.max(qsy, 0) * Math.max(qsy, 0)) + Math.min(Math.max(qsx, qsy), 0) - R_CORNER;
+        var sa = clamp((0.14 - sdSh) / 0.30, 0, 1);
+        sa = sa * sa * 0.30;
         if (sa <= 0.002) continue;
         var si4 = (sy * SH + sx) * 4;
         shD[si4] = 44;
@@ -241,11 +224,27 @@
     }
     shCtx.putImageData(shImg, 0, 0);
 
+    // 4. Compact 32x32 single-bead 3D edge-bevel tile for seamless 32x32, 64x64 & 128x128 jelly beads!
+    var MB = 32;
+    var microBeadCanvas = Platform.createOffscreenCanvas(MB, MB);
+    var mbCtx = microBeadCanvas.getContext('2d');
+    // Subtle dark rounded outer bead crevice (only at outer corners/border, center stays crystal clear!)
+    mbCtx.fillStyle = 'rgba(12, 8, 16, 0.38)';
+    mbCtx.fillRect(0, 0, MB, MB);
+    mbCtx.globalCompositeOperation = 'destination-out';
+    roundRectPath(mbCtx, 1.5, 1.5, MB - 3, MB - 3, 6.5);
+    mbCtx.fill();
+    mbCtx.globalCompositeOperation = 'source-over';
+    // Bake exact 3D clean-edge bevel shade & top-left highlight into the 32x32 micro-bead!
+    mbCtx.drawImage(shadeCanvas, 1, 1, MB - 2, MB - 2);
+    mbCtx.drawImage(specCanvas, 1, 1, MB - 2, MB - 2);
+
     return {
       shadeMap: shadeCanvas,
-      sssMap: sssCanvas,
       specMap: specCanvas,
-      shadowMap: shadowCanvas
+      shadowMap: shadowCanvas,
+      microBeadCanvas: microBeadCanvas,
+      microBeadSize: MB
     };
   }
 
@@ -567,16 +566,15 @@
 
     function triggerCutJellyImpulse(cutResult) {
       var lvl = cutResult.level || 0;
-      var strength = lvl <= 1 ? 1.15 : lvl <= 3 ? 0.90 : lvl <= 5 ? 0.65 : 0.48;
+      // Keep lively DUANG-DUANG jelly bounce all the way through 64x64 and 128x128!
+      var strength = lvl <= 1 ? 1.18 : lvl <= 3 ? 0.96 : lvl <= 5 ? 0.80 : 0.72;
       var dir = (cutResult.cutEffect && cutResult.cutEffect.dir) || 1;
       if (cutResult.axis === 'h') {
-        // Horizontal chop compresses vertically & bulges horizontally + playful pudding sway!
-        jelly.squashV = clamp(jelly.squashV - 2.45 * strength, -4.2, 4.2);
-        jelly.shearXV = clamp(jelly.shearXV + dir * 1.45 * strength, -2.4, 2.4);
+        jelly.squashV = clamp(jelly.squashV - 2.55 * strength, -4.4, 4.4);
+        jelly.shearXV = clamp(jelly.shearXV + dir * 1.55 * strength, -2.5, 2.5);
       } else {
-        // Vertical chop compresses horizontally & stretches vertically + sway!
-        jelly.squashV = clamp(jelly.squashV + 2.35 * strength, -4.2, 4.2);
-        jelly.shearYV = clamp(jelly.shearYV + dir * 1.35 * strength, -2.4, 2.4);
+        jelly.squashV = clamp(jelly.squashV + 2.45 * strength, -4.4, 4.4);
+        jelly.shearYV = clamp(jelly.shearYV + dir * 1.45 * strength, -2.5, 2.5);
       }
     }
 
@@ -676,9 +674,8 @@
     }
 
     /**
-     * Draws one photorealistic 3D translucent jelly/pudding cube using pre-baked 3D SDF
-     * normal-shaded lighting maps (silky C-infinity squircle dome, wet Fresnel rim,
-     * internal SSS caustic glow, thick 3D translucent wall, and moving specular reflections!).
+     * Draws one clean-edge 3D jelly/resin block:
+     * pure true-color flat center + crisp rolled 3D edge bevel + soft cast shadow + moving corner gloss!
      */
     function drawGlossyTile(ctx, x, y, w, h, rgb, detailLevel, scaleX, scaleY, skewX, skewY) {
       var sx = scaleX || 1;
@@ -702,74 +699,50 @@
       var dw = w;
       var dh = h;
       var minSide = Math.min(dw, dh);
-      var depth = clamp(minSide * 0.095, 1.8, 12.5);
+      var rad = clamp(minSide * 0.10, 1.5, 24);
+      var depth = clamp(minSide * 0.075, 1.5, 10.5);
       var maps = getJellyMaps();
 
-      // Slight juicy chroma boost for luscious translucent jelly look
-      var j = boostJellyChroma(rgb.r, rgb.g, rgb.b, 1.15);
+      // Clean true color (gentle 1.06 chroma lift so photo tones stay faithful & vibrant)
+      var j = boostJellyChroma(rgb.r, rgb.g, rgb.b, 1.06);
 
-      // 1. Silky soft blurred directional cast shadow onto wood cutting board
+      // 1. Soft directional cast shadow onto wood board
       if (detailLevel === 'high' && minSide >= 16) {
-        var padX = dw * 0.14;
-        var padY = dh * 0.14;
+        var padX = dw * 0.12;
+        var padY = dh * 0.12;
         ctx.drawImage(
           maps.shadowMap,
-          dx - padX + depth * 0.72,
-          dy - padY + depth * 1.15,
+          dx - padX + depth * 0.7,
+          dy - padY + depth * 1.1,
           dw + padX * 2,
           dh + padY * 2
         );
       }
 
-      // 2. Thick 3D extruded translucent jelly side wall (visible thickness like Reference Image 2!)
+      // 2. Crisp 3D extruded thickness skirt
       if (minSide >= 11) {
-        var wallGrad = ctx.createLinearGradient(dx, dy + dh * 0.4, dx + dw * 0.2, dy + dh + depth);
-        wallGrad.addColorStop(0, shadeColor(j.r, j.g, j.b, 0.76));
-        wallGrad.addColorStop(0.65, shadeColor(j.r, j.g, j.b, 0.54));
-        // Subtle luminous translucent bounce along the very bottom jelly wall!
-        wallGrad.addColorStop(1, shadeColor(j.r, j.g, j.b, 0.66));
-        ctx.fillStyle = wallGrad;
-        superellipsePath(ctx, dx + depth * 0.22, dy + depth * 0.72, dw, dh);
+        ctx.fillStyle = shadeColor(j.r, j.g, j.b, 0.58);
+        roundRectPath(ctx, dx + depth * 0.20, dy + depth * 0.68, dw, dh, rad);
         ctx.fill();
       }
 
-      // 3. Main plump translucent C-infinity superellipse jelly body
-      if (minSide >= 14) {
-        var bodyGrad = ctx.createRadialGradient(
-          dx + dw * 0.66, dy + dh * 0.68, minSide * 0.05,
-          dx + dw * 0.50, dy + dh * 0.50, Math.max(dw, dh) * 0.85
-        );
-        // Translucent internal caustic warm glow in lower-right belly!
-        bodyGrad.addColorStop(0, tintColor(j.r, j.g, j.b, 0.24));
-        bodyGrad.addColorStop(0.55, 'rgb(' + j.r + ',' + j.g + ',' + j.b + ')');
-        bodyGrad.addColorStop(1, shadeColor(j.r, j.g, j.b, 0.86));
-        ctx.fillStyle = bodyGrad;
-        superellipsePath(ctx, dx, dy, dw, dh);
-        ctx.fill();
+      // 3. Clean true-color top face (NO cloudy center haze!)
+      ctx.fillStyle = 'rgb(' + j.r + ',' + j.g + ',' + j.b + ')';
+      roundRectPath(ctx, dx, dy, dw, dh, rad);
+      ctx.fill();
 
-        // 4. Composite pre-baked 3D SDF ray-traced shading + internal SSS + moving wet specular!
-        ctx.drawImage(maps.shadeMap, dx, dy, dw, dh);
-        ctx.drawImage(maps.sssMap, dx, dy, dw, dh);
+      // 4. Clean 3D edge bevel shading + corner specular highlights!
+      ctx.drawImage(maps.shadeMap, dx, dy, dw, dh);
 
-        // Specular reflection glides slightly across curved liquid dome when jelly wobbles DUANG-DUANG!
-        var specShiftX = clamp(kx * dw * 0.14, -6, 6);
-        var specShiftY = clamp(ky * dh * 0.14, -6, 6);
-        if (Math.abs(specShiftX) > 0.25 || Math.abs(specShiftY) > 0.25) {
-          ctx.save();
-          superellipsePath(ctx, dx, dy, dw, dh);
-          ctx.clip();
-          ctx.drawImage(maps.specMap, dx + specShiftX, dy + specShiftY, dw, dh);
-          ctx.restore();
-        } else {
-          ctx.drawImage(maps.specMap, dx, dy, dw, dh);
-        }
+      var specShiftX = clamp(kx * dw * 0.10, -4, 4);
+      var specShiftY = clamp(ky * dh * 0.10, -4, 4);
+      if (minSide >= 18 && (Math.abs(specShiftX) > 0.25 || Math.abs(specShiftY) > 0.25)) {
+        ctx.save();
+        roundRectPath(ctx, dx, dy, dw, dh, rad);
+        ctx.clip();
+        ctx.drawImage(maps.specMap, dx + specShiftX, dy + specShiftY, dw, dh);
+        ctx.restore();
       } else {
-        // Ultra-fast mini glossy jelly bead for 16x16 (~10-14px)
-        var radSmall = clamp(minSide * 0.24, 1.4, 4);
-        ctx.fillStyle = 'rgb(' + j.r + ',' + j.g + ',' + j.b + ')';
-        roundRectPath(ctx, dx, dy, dw, dh, radSmall);
-        ctx.fill();
-        ctx.drawImage(maps.shadeMap, dx, dy, dw, dh);
         ctx.drawImage(maps.specMap, dx, dy, dw, dh);
       }
 
@@ -778,6 +751,8 @@
 
     /**
      * Ultra-fast cached slab canvas for dense grids (> 256 beads, up to 128x128).
+     * Uses zero-drift CanvasPattern stamping of our 32x32 3D jelly bead bevel map so
+     * 32x32, 64x64, AND 128x128 ALL keep crisp 3D jelly edge volume at locked 60 FPS!
      */
     function ensureDenseSlabCache(engineState, integral, slabW, slabH, dpr) {
       if (
@@ -844,78 +819,78 @@
       ctx.scale(dpr, dpr);
 
       var cellMin = Math.min(slabW / colCount, slabH / rowCount);
-      var outerRad = clamp(cellMin * 0.55, 3, 10);
+      var outerRad = clamp(cellMin * 0.65, 4, 12);
 
       ctx.save();
       roundRectPath(ctx, 0, 0, slabW, slabH, outerRad);
       ctx.clip();
 
+      // 1. Crisp true-color pixel mosaic base
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(pixelGridCanvas, 0, 0, gridRes, gridRes, 0, 0, slabW, slabH);
 
-      var physPx = 1 / Math.max(1, dpr);
-      var grooveAlpha = cellMin >= 8 ? 0.26 : cellMin >= 4.2 ? 0.16 : (dpr >= 1.5 ? 0.095 : 0.065);
-      var lineW = cellMin >= 8 ? 0.85 : Math.min(0.65, Math.max(0.4, physPx));
+      // 2. Seamless 3D jelly bead edge-bevel pattern across EVERY cell (even mid-pass mixed densities!)
+      // Group contiguous row bands & col bands of identical subdivision level => usually only 1-2 bands!
+      var maps = getJellyMaps();
+      var MB = maps.microBeadSize;
+      var beadPattern = ctx.createPattern(maps.microBeadCanvas, 'repeat');
 
-      ctx.lineWidth = lineW;
-      ctx.strokeStyle = 'rgba(0, 0, 0, ' + grooveAlpha + ')';
-      ctx.beginPath();
-      for (var c2 = 1; c2 < colCount; c2++) {
-        var gx = Math.round(cols[c2].a * slabW * dpr) / dpr + physPx * 0.5;
-        ctx.moveTo(gx, 0);
-        ctx.lineTo(gx, slabH);
-      }
-      for (var r2 = 1; r2 < rowCount; r2++) {
-        var gy = Math.round(rows[r2].a * slabH * dpr) / dpr + physPx * 0.5;
-        ctx.moveTo(0, gy);
-        ctx.lineTo(slabW, gy);
-      }
-      ctx.stroke();
-
-      if (cellMin >= 5.0) {
-        var hlAlpha = cellMin >= 8 ? 0.20 : 0.09;
-        ctx.strokeStyle = 'rgba(255, 255, 255, ' + hlAlpha + ')';
-        ctx.lineWidth = physPx;
-        ctx.beginPath();
-        for (var c3 = 0; c3 < colCount; c3++) {
-          var hx = Math.round(cols[c3].a * slabW * dpr) / dpr + physPx * 1.5;
-          ctx.moveTo(hx, 0);
-          ctx.lineTo(hx, slabH);
+      var rowBands = [];
+      for (var rb = 0; rb < rowCount; rb++) {
+        var rItem = rows[rb];
+        if (rowBands.length > 0 && rowBands[rowBands.length - 1].level === rItem.level) {
+          rowBands[rowBands.length - 1].b = rItem.b;
+        } else {
+          rowBands.push({ a: rItem.a, b: rItem.b, level: rItem.level });
         }
-        for (var r3 = 0; r3 < rowCount; r3++) {
-          var hy = Math.round(rows[r3].a * slabH * dpr) / dpr + physPx * 1.5;
-          ctx.moveTo(0, hy);
-          ctx.lineTo(slabW, hy);
-        }
-        ctx.stroke();
       }
-
-      if (cellMin >= 8.5) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.30)';
-        for (var r4 = 0; r4 < rowCount; r4++) {
-          var py2 = rows[r4].a * slabH + 1.5;
-          for (var c4 = 0; c4 < colCount; c4++) {
-            var px2 = cols[c4].a * slabW + 1.8;
-            ctx.fillRect(px2, py2, Math.max(1.5, cellMin * 0.26), 1.1);
-          }
+      var colBands = [];
+      for (var cb = 0; cb < colCount; cb++) {
+        var cItem = cols[cb];
+        if (colBands.length > 0 && colBands[colBands.length - 1].level === cItem.level) {
+          colBands[colBands.length - 1].b = cItem.b;
+        } else {
+          colBands.push({ a: cItem.a, b: cItem.b, level: cItem.level });
         }
       }
 
-      // Overall juicy wet resin-jelly sheen across dense slab (preserves full 128x128 portrait clarity!)
-      var sheen = ctx.createLinearGradient(0, 0, slabW, slabH);
-      sheen.addColorStop(0, 'rgba(255,255,255,0.14)');
-      sheen.addColorStop(0.24, 'rgba(255,255,255,0.03)');
-      sheen.addColorStop(0.55, 'rgba(255,255,255,0)');
-      sheen.addColorStop(0.88, 'rgba(255,250,242,0.05)');
-      sheen.addColorStop(1, 'rgba(0,0,0,0.09)');
-      ctx.fillStyle = sheen;
-      ctx.fillRect(0, 0, slabW, slabH);
+      // Adaptive bead bevel intensity: rich plump 3D beads at 32x32 & 64x64, crisp fine jelly shimmer at 128x128!
+      var beadAlpha = cellMin >= 8 ? 0.96 : cellMin >= 4.2 ? 0.84 : (dpr >= 1.5 ? 0.58 : 0.44);
+      ctx.imageSmoothingEnabled = true;
 
-      // Subtle glossy wet rounded rim wrapping the outer slab
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-      ctx.lineWidth = 2.0;
-      roundRectPath(ctx, 1, 1, slabW - 2, slabH - 2, outerRad);
-      ctx.stroke();
+      for (var rbi = 0; rbi < rowBands.length; rbi++) {
+        var rBand = rowBands[rbi];
+        var cellH = slabH / Math.pow(2, rBand.level);
+        var y0 = rBand.a * slabH;
+        var y1 = rBand.b * slabH;
+        for (var cbi = 0; cbi < colBands.length; cbi++) {
+          var cBand = colBands[cbi];
+          var cellW = slabW / Math.pow(2, cBand.level);
+          var x0 = cBand.a * slabW;
+          var x1 = cBand.b * slabW;
+
+          ctx.save();
+          ctx.globalAlpha = beadAlpha;
+          // Exact floating-point scale => ZERO drift across all 128x128 beads!
+          ctx.scale(cellW / MB, cellH / MB);
+          ctx.fillStyle = beadPattern;
+          ctx.fillRect(
+            (x0 / cellW) * MB,
+            (y0 / cellH) * MB,
+            ((x1 - x0) / cellW) * MB,
+            ((y1 - y0) / cellH) * MB
+          );
+          ctx.restore();
+        }
+      }
+
+      // 3. Subtle outer slab 3D bevel edge framing the entire finished jelly mosaic
+      ctx.save();
+      ctx.globalAlpha = 0.28;
+      ctx.drawImage(maps.shadeMap, 0, 0, slabW, slabH);
+      ctx.globalAlpha = 0.20;
+      ctx.drawImage(maps.specMap, 0, 0, slabW, slabH);
+      ctx.restore();
 
       ctx.restore();
       return slabCacheCanvas;
@@ -1306,14 +1281,14 @@
         var slabCy = slabRect.y + slabRect.h * 0.5;
 
         ctx.save();
-        // Apply live DUANG-DUANG pudding sway & squash across the whole slab!
+        // Keep lively DUANG-DUANG jelly sway & squash all the way through 64x64 and 128x128!
         ctx.translate(slabCx, slabCy);
-        ctx.transform(gScaleX, gShearY * 0.55, gShearX * 0.55, gScaleY, 0, 0);
+        ctx.transform(gScaleX, gShearY * 0.85, gShearX * 0.85, gScaleY, 0, 0);
         ctx.translate(-slabCx, -slabCy);
 
         if (latestCut && spread > 0.25) {
           var halfAgeSec = (now - latestCut.time) / 1000;
-          var halfBounce = Math.exp(-5.4 * halfAgeSec) * Math.sin(halfAgeSec * 27.0) * 0.055;
+          var halfBounce = Math.exp(-4.8 * halfAgeSec) * Math.sin(halfAgeSec * 27.0) * 0.088;
 
           if (latestCut.axis === 'h') {
             var splitY = clamp(latestCut.pos * slabRect.h, 2, slabRect.h - 2);
@@ -1417,13 +1392,12 @@
 
           ctx.drawImage(cache, slabRect.x, slabRect.y, slabRect.w, slabRect.h);
 
-          var baseCompletedBoost = st.completed ? clamp((now - st.completedAt) / 450, 0, 1) * 0.38 : 0;
-          var effectiveHDAlpha = Math.max(baseCompletedBoost, clamp(hdRevealAlpha, 0, 1));
-          if (effectiveHDAlpha > 0.01 && integral.hdCanvas) {
+          // Keep full 3D jelly micro-bead clarity on completion (only crossfade to flat HD photo when user clicks "看高清原图"!)
+          if (hdRevealAlpha > 0.01 && integral.hdCanvas) {
             ctx.save();
             roundRectPath(ctx, slabRect.x, slabRect.y, slabRect.w, slabRect.h, outerRad);
             ctx.clip();
-            ctx.globalAlpha = effectiveHDAlpha;
+            ctx.globalAlpha = clamp(hdRevealAlpha, 0, 1);
             ctx.drawImage(integral.hdCanvas, slabRect.x, slabRect.y, slabRect.w, slabRect.h);
             ctx.restore();
           }
