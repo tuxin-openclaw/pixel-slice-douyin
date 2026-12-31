@@ -108,16 +108,15 @@
         var rim = (d - .12) * 13;
         var window = unit(1 - (v + .18 * u + .03 * ripple) * 3.9);
         var bounce = unit(1 - 1.7 * Math.abs(u + .54 * v - 1.16));
-        var light = (.1 + .31 * sun) * bevel + .22 * window + .1 * sun * sun;
-        var glow = (.04 + .41 * v * v) / (1 + focus * focus) + .24 * v * v * bounce;
-        var dark = .24 / (1 + rim * rim) + .08 * edge + .09 * (1 - v);
-        // Keep the body colour visible through the rim, including at grazing angles.
-        var a = light + glow + dark;
+        // Colourless lighting confined to the rim. The flat face keeps the
+        // exact sampled RGB, including neutral, very dark and custom photos.
+        var light = (.12 + .37 * sun) * bevel + .16 * window;
+        var glow = (.04 + .49 * v * v) / (1 + focus * focus) + .27 * v * v * bounce * edge;
+        var dark = .31 / (1 + rim * rim) + .09 * edge;
         var i = (y * w + x) * 4;
-        pixels[i] = (255 * light + 255 * glow + 81 * dark) / a;
-        pixels[i + 1] = (255 * light + 233 * glow + 1 * dark) / a;
-        pixels[i + 2] = (255 * light + 196 * glow + 48 * dark) / a;
-        pixels[i + 3] = 255 * unit(a) * unit(dist);
+        var intensity = 255 * (light + glow) / (light + glow + dark);
+        pixels[i] = pixels[i + 1] = pixels[i + 2] = intensity;
+        pixels[i + 3] = 255 * unit(light + glow + dark) * unit(dist) * unit(2 - d);
       }
     }
     ctx.putImageData(img, 0, 0);
@@ -139,9 +138,9 @@
       var y = (random() * .92 + .04) * bubbles.height;
       var radius = .75 + Math.pow(random(), 6) * 8.5;
       var g = ctx.createRadialGradient(x, y, radius * .18, x, y, radius);
-      g.addColorStop(0, 'rgba(255,232,219,.04)');
-      g.addColorStop(.76, 'rgba(105,14,29,.18)');
-      g.addColorStop(1, 'rgba(255,250,214,.5)');
+      g.addColorStop(0, 'rgba(255,255,255,.04)');
+      g.addColorStop(.76, 'rgba(0,0,0,.18)');
+      g.addColorStop(1, 'rgba(255,255,255,.5)');
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
@@ -174,7 +173,7 @@
       if (micro) return micro;
       micro = Platform.createOffscreenCanvas(40, 40);
       var ctx = micro.getContext('2d');
-      ctx.fillStyle = 'rgba(24,8,14,.49)';
+      ctx.fillStyle = 'rgba(12,12,12,.49)';
       ctx.fillRect(0, 0, 40, 40);
       ctx.globalCompositeOperation = 'destination-out';
       face(ctx, 1.2, 1.2, 37.6, 37.6, 8);
@@ -185,16 +184,13 @@
       return micro;
     }
 
-    function drawTile(ctx, w, h, rgb, tint, col, row, now) {
+    function drawTile(ctx, w, h, rgb, col, row, now) {
       var size = Math.min(w, h);
       var depth = Math.min(size * .105, 14);
       var r = size * .21;
       var level = (col.level + row.level) * .5;
       var strength = unit(1 - level / 4.5);
-      var lightness = (rgb.r * .3 + rgb.g * .55 + rgb.b * .15 - 128) * .65;
-      var red = Math.round(rgb.r + (tint[0] + lightness - rgb.r) * strength);
-      var green = Math.round(rgb.g + (tint[1] + lightness - rgb.g) * strength);
-      var blue = Math.round(rgb.b + (tint[2] + lightness - rgb.b) * strength);
+      var red = rgb.r, green = rgb.g, blue = rgb.b;
       var lens = lensFor(.78 * Math.pow(2, row.level - col.level));
 
       // Keep the skirt translucent and concentrate light just above the board.
@@ -209,25 +205,16 @@
       side.addColorStop(0, 'rgba(' + red + ',' + green + ',' + blue + ',.38)');
       side.addColorStop(.48, base);
       side.addColorStop(.77, 'rgb(' + Math.round(red * .83 + 38) + ',' +
-        Math.round(green * .83 + 18) + ',' + Math.round(blue * .83 + 14) + ')');
+        Math.round(green * .83 + 38) + ',' + Math.round(blue * .83 + 38) + ')');
       side.addColorStop(.91, base);
-      side.addColorStop(1, 'rgb(' + Math.round(red * .59) + ',' + Math.round(green * .43) + ',' + Math.round(blue * .55) + ')');
+      side.addColorStop(1, 'rgb(' + Math.round(red * .59) + ',' + Math.round(green * .59) + ',' + Math.round(blue * .59) + ')');
       ctx.fillStyle = side;
       face(ctx, 0, depth, w, h, r);
       ctx.fill();
       ctx.shadowColor = 'transparent';
       ctx.shadowOffsetX = ctx.shadowOffsetY = ctx.shadowBlur = 0;
 
-      ctx.globalAlpha = 1 - .31 * strength;
       ctx.fillStyle = base;
-      if (size > 48) {
-        var body = ctx.createRadialGradient(w * .65, h * .95, size * .028, w * .58, h * .84, h * .85);
-        body.addColorStop(0, 'rgb(' + (red + 32) + ',' + (green + 68) + ',' + (blue + 14) + ')');
-        body.addColorStop(.62, base);
-        body.addColorStop(1, 'rgb(' + Math.round(red * .94) + ',' + Math.round(green * .77) +
-          ',' + Math.round(blue * 1.08) + ')');
-        ctx.fillStyle = body;
-      }
       face(ctx, 0, 0, w, h, r);
       ctx.fill();
       ctx.globalAlpha = .59 + .41 * strength;

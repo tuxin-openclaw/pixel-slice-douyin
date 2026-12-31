@@ -361,8 +361,8 @@
       ctx.save();
       ctx.globalAlpha = Math.sin(Math.PI * Math.sqrt(t)) * (1 - t);
       var dent = ctx.createRadialGradient(x, y - radius * .18, 0, x, y, radius);
-      dent.addColorStop(0, 'rgba(85,9,37,.38)');
-      dent.addColorStop(.5, 'rgba(97,16,53,.13)');
+      dent.addColorStop(0, 'rgba(0,0,0,.32)');
+      dent.addColorStop(.5, 'rgba(0,0,0,.13)');
       dent.addColorStop(.78, 'rgba(255,253,238,.52)');
       dent.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.fillStyle = dent;
@@ -604,7 +604,7 @@
 
     // Each piece starts moving when the wave reaches it. The short outward
     // push and the slower return share the same local clock as the squash.
-    function drawPieces(ctx, st, integral, rect, tint, now) {
+    function drawPieces(ctx, st, integral, rect, now) {
       var latest = st.activeCuts[st.activeCuts.length - 1];
       var pressing = latest && latest.before && now < latest.time + latest.pressMs;
       var cols = pressing && latest.axis === 'v' ? latest.before : st.cols;
@@ -657,7 +657,7 @@
           ctx.translate(x, y - hop);
           ctx.transform(1 + squash, shear, -shear, 1 / (1 + squash), 0, 0);
           ctx.translate(-w * .5, -h * .5);
-          material.drawTile(ctx, w, h, integral.getAverageRGB(col.a, row.a, col.b, row.b), tint, col, row, now);
+          material.drawTile(ctx, w, h, integral.getAverageRGB(col.a, row.a, col.b, row.b), col, row, now);
           ctx.restore();
         }
       }
@@ -682,8 +682,8 @@
       var bevel = ctx.createLinearGradient(0, -width, 0, width);
       bevel.addColorStop(0, 'rgba(255,255,255,0)');
       bevel.addColorStop(.23, 'rgba(255,255,255,.5)');
-      bevel.addColorStop(.48, 'rgba(89,9,22,.34)');
-      bevel.addColorStop(.52, 'rgba(64,4,21,.58)');
+      bevel.addColorStop(.48, 'rgba(0,0,0,.34)');
+      bevel.addColorStop(.52, 'rgba(0,0,0,.58)');
       bevel.addColorStop(.8, 'rgba(255,238,201,.38)');
       bevel.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.fillStyle = bevel;
@@ -691,7 +691,7 @@
       var start = -length * .48;
       var tip = start + pressure * length * .96;
       var open = pressure * width * .46;
-      ctx.fillStyle = 'rgba(90,12,27,.74)';
+      ctx.fillStyle = 'rgba(0,0,0,.62)';
       ctx.beginPath();
       ctx.moveTo(start, -open);
       ctx.quadraticCurveTo(start * .4, -open * .9, tip, 0);
@@ -809,7 +809,7 @@
       ctx.restore();
     }
 
-    function spawnCutSparks(cutResult, slabRect, skin, integral, tint) {
+    function spawnCutSparks(cutResult, slabRect, skin, integral) {
       var count = cutResult.level <= 2 ? 10 : 3;
       var now = Platform.now();
       for (var i = 0; i < count; i++) {
@@ -831,7 +831,7 @@
 
         var isJellyDrop = Math.random() < .85 && !!rgb;
         var color = isJellyDrop
-          ? cutResult.level < 3 ? 'rgb(' + tint.join(',') + ')' : 'rgb(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ')'
+          ? 'rgb(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ')'
           : skin.sparkColors[Math.floor(Math.random() * skin.sparkColors.length)];
 
         particles.push({
@@ -923,7 +923,6 @@
       if (!integral) return;
       var st = engine.state;
       var totalTiles = st.cols.length * st.rows.length;
-      var tint = params.jellyTint || [253, 67, 92];
       ctx.save();
       ctx.save();
       var cx = slabRect.x + slabRect.w * .5;
@@ -933,7 +932,7 @@
       ctx.translate(-cx, -cy);
 
       if (totalTiles <= 256) {
-        drawPieces(ctx, st, integral, slabRect, tint, now);
+        drawPieces(ctx, st, integral, slabRect, now);
       } else {
         var cache = ensureDenseSlabCache(st, integral, slabRect.w, slabRect.h, dpr);
         ctx.fillStyle = 'rgba(42,18,8,.2)';

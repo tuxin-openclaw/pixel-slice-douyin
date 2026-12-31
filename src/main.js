@@ -148,11 +148,6 @@
       return Levels.KNIFE_SKINS[0];
     }
 
-    var customTint = [255, 105, 73];
-    function getJellyTint() {
-      return isCustom ? customTint : Levels.LEVELS[currentLevelIndex].jellyTint;
-    }
-
     function getTheme() {
       for (var i = 0; i < Levels.BOARD_THEMES.length; i++) {
         if (Levels.BOARD_THEMES[i].id === save.themeId) return Levels.BOARD_THEMES[i];
@@ -326,7 +321,7 @@
       var skin = getSkin();
       Audio.playSlice(res.combo, res.densityRatio);
       Platform.vibrate(res.justCompleted ? 'heavy' : res.level <= 1 ? 'medium' : 'light');
-      renderer.spawnCutSparks(res, slabRect, skin, currentIntegral, getJellyTint());
+      renderer.spawnCutSparks(res, slabRect, skin, currentIntegral);
 
       if (res.stageUp && !res.justCompleted) Audio.playStageUp();
       if (res.justCompleted) {
@@ -709,7 +704,6 @@
         showGuide: showGuide,
         hdRevealAlpha: hdRevealAlpha,
         autoReveal: autoReveal,
-        jellyTint: getJellyTint(),
         isHoldingRapid: isHoldingRapid
       });
 
