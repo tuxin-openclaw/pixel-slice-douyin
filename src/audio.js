@@ -90,27 +90,35 @@
     return muted;
   }
 
-  // Fallback real-time procedural ASMR chop synthesis for browser (zero external file latency)
-  function synthSliceWeb(pitchRate, crispness) {
+  // Fallback real-time procedural ASMR "Duang + Chop" synthesis for browser (0ms instant!)
+  function synthSliceWeb(pitchRate, crispness, duangAmt) {
     if (!webCtx) return;
     var now = webCtx.currentTime;
     var osc = webCtx.createOscillator();
     var gain = webCtx.createGain();
-    var baseFreq = 320 * pitchRate;
+    var baseFreq = (duangAmt > 0.5 ? 230 : 320) * pitchRate;
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(baseFreq * 1.9, now);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(90, baseFreq * 0.72), now + 0.048);
+    osc.frequency.setValueAtTime(baseFreq * 1.85, now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(85, baseFreq * 0.78), now + 0.042);
 
+    // Playful "DUANG" jelly pitch bounce on large/medium slabs!
+    if (duangAmt > 0.35) {
+      osc.frequency.linearRampToValueAtTime(baseFreq * 1.16, now + 0.075);
+      osc.frequency.linearRampToValueAtTime(baseFreq * 0.88, now + 0.112);
+      osc.frequency.linearRampToValueAtTime(baseFreq * 1.04, now + 0.145);
+    }
+
+    var decayDur = duangAmt > 0.35 ? 0.165 : 0.08;
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.24, now + 0.004);
-    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.075);
+    gain.gain.linearRampToValueAtTime(0.28, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + decayDur);
 
     osc.connect(gain);
     gain.connect(webCtx.destination);
     osc.start(now);
-    osc.stop(now + 0.08);
+    osc.stop(now + decayDur + 0.01);
 
-    // Crisp acrylic/blade transient noise burst
+    // Crisp forged steel blade slice transient
     var len = Math.floor(webCtx.sampleRate * 0.045);
     var noiseBuf = webCtx.createBuffer(1, len, webCtx.sampleRate);
     var data = noiseBuf.getChannelData(0);
@@ -121,10 +129,10 @@
     src.buffer = noiseBuf;
     var filter = webCtx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.value = 1900 * pitchRate;
+    filter.frequency.value = 2100 * pitchRate;
     filter.Q.value = 1.6;
     var nGain = webCtx.createGain();
-    nGain.gain.setValueAtTime(0.18 * crispness, now);
+    nGain.gain.setValueAtTime(0.20 * crispness, now);
     nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
 
     src.connect(filter);
@@ -190,7 +198,8 @@
       g.connect(webCtx.destination);
       src.start(0);
     } else if (webCtx) {
-      synthSliceWeb(pitch, 0.8 + (densityRatio || 0) * 0.4);
+      var duangAmt = densityRatio < 0.35 ? 1.0 : densityRatio < 0.65 ? 0.55 : 0.15;
+      synthSliceWeb(pitch, 0.85 + (densityRatio || 0) * 0.4, duangAmt);
     }
   }
 

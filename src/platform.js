@@ -100,7 +100,7 @@
         reject(err || new Error('Failed to load image: ' + src));
       };
       var resolvedSrc = !isDouyin && !/^data:/i.test(src) && src.indexOf('?') === -1
-        ? src + '?v=4'
+        ? src + '?v=5'
         : src;
       img.src = resolvedSrc;
     });

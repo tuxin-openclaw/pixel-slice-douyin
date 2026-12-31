@@ -225,9 +225,10 @@
         justCompleted = true;
       }
 
-      // Animation duration scales smoothly so dense rapid cuts feel snappy & crisp
-      var cutDuration = minLvlBefore <= 1 ? 260 : minLvlBefore <= 3 ? 210 : 155;
-      var spreadPx = minLvlBefore === 0 ? 15 : minLvlBefore === 1 ? 12 : minLvlBefore === 2 ? 9 : minLvlBefore === 3 ? 7 : 5;
+      // Separate crisp 3D knife chop duration vs lingering spring "duang-duang" jelly wobble duration!
+      var bladeDuration = minLvlBefore <= 1 ? 300 : minLvlBefore <= 3 ? 240 : 185;
+      var wobbleDuration = minLvlBefore <= 1 ? 780 : minLvlBefore <= 3 ? 660 : 520;
+      var spreadPx = minLvlBefore === 0 ? 22 : minLvlBefore === 1 ? 17 : minLvlBefore === 2 ? 13 : minLvlBefore === 3 ? 10 : minLvlBefore === 4 ? 7.5 : 5.5;
 
       var cutEffect = {
         axis: axis,
@@ -235,11 +236,12 @@
         dir: opts.dir || 1,
         level: minLvlBefore,
         time: now,
-        duration: cutDuration,
+        duration: wobbleDuration,
+        bladeDuration: bladeDuration,
         spreadPx: spreadPx
       };
       state.activeCuts.push(cutEffect);
-      if (state.activeCuts.length > 6) {
+      if (state.activeCuts.length > 8) {
         state.activeCuts.shift();
       }
 

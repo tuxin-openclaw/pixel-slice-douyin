@@ -586,18 +586,12 @@
           ctx.stroke();
         }
 
-        // Miniature blade preview bar
-        var bx = kx + 12;
-        var by = kY + 26;
-        var bw = kW - 24;
-        var bh = 16;
-        var bg = ctx.createLinearGradient(0, by, 0, by + bh);
-        bg.addColorStop(0, sk.spineColor);
-        bg.addColorStop(0.5, sk.bodyMid);
-        bg.addColorStop(1, sk.edgeGlow);
-        ctx.fillStyle = bg;
-        roundRect(ctx, bx, by, bw, bh, 3);
-        ctx.fill();
+        // Miniature realistic forged chef knife preview!
+        ctx.save();
+        ctx.translate(kx + kW * 0.42, kY + 40);
+        ctx.rotate(-0.12);
+        Renderer.drawChefKnifeVisual(ctx, kW * 0.52, 18, sk, 0.45, 0, true);
+        ctx.restore();
 
         ctx.fillStyle = '#FFFFFF';
         ctx.font = '700 12.5px ' + FONT;

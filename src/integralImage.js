@@ -8,45 +8,34 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (Platform) {
   'use strict';
 
-  /**
-   * Precomputes a 2D Summed-Area Table (Integral Image) from any source image,
-   * center-cropped ("cover") to the target slab aspect ratio.
-   * Allows exact O(1) average RGB queries for any rectangular tile [u0,u1] x [v0,v1].
-   */
-  function createFromImage(img, sampleW, sampleH) {
-    var sw = sampleW || 512;
-    var sh = sampleH || 640;
+  // Pure-JS base64 decoder (works identically on Douyin native JS runtime & all browsers)
+  var B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  var B64_LUT = new Int16Array(128);
+  for (var i = 0; i < 128; i++) B64_LUT[i] = -1;
+  for (var j = 0; j < B64_CHARS.length; j++) B64_LUT[B64_CHARS.charCodeAt(j)] = j;
 
-    // 1. Sample canvas for integral table
-    var sampleCanvas = Platform.createOffscreenCanvas(sw, sh);
-    var sctx = sampleCanvas.getContext('2d');
-
-    var iw = img.naturalWidth || img.width || sw;
-    var ih = img.naturalHeight || img.height || sh;
-
-    // Center-crop ("cover") preserving portrait composition (slight upward bias for portraits)
-    var targetRatio = sw / sh;
-    var srcRatio = iw / ih;
-    var sx = 0, sy = 0, cw = iw, ch = ih;
-    if (srcRatio > targetRatio) {
-      cw = ih * targetRatio;
-      sx = (iw - cw) * 0.5;
-    } else {
-      ch = iw / targetRatio;
-      sy = (ih - ch) * 0.35; // Keep upper torso/face well-framed
+  function decodeBase64(str) {
+    var len = str.length;
+    var pad = 0;
+    if (len > 0 && str.charCodeAt(len - 1) === 61) pad++;
+    if (len > 1 && str.charCodeAt(len - 2) === 61) pad++;
+    var outLen = ((len * 3) >> 2) - pad;
+    var bytes = new Uint8Array(outLen);
+    var p = 0;
+    for (var k = 0; k < len; k += 4) {
+      var a = B64_LUT[str.charCodeAt(k)] || 0;
+      var b = B64_LUT[str.charCodeAt(k + 1)] || 0;
+      var c = k + 2 < len ? (B64_LUT[str.charCodeAt(k + 2)] || 0) : 0;
+      var d = k + 3 < len ? (B64_LUT[str.charCodeAt(k + 3)] || 0) : 0;
+      var n = (a << 18) | (b << 12) | (c << 6) | d;
+      if (p < outLen) bytes[p++] = (n >> 16) & 255;
+      if (p < outLen) bytes[p++] = (n >> 8) & 255;
+      if (p < outLen) bytes[p++] = n & 255;
     }
+    return bytes;
+  }
 
-    sctx.drawImage(img, sx, sy, cw, ch, 0, 0, sw, sh);
-    var imgData = sctx.getImageData(0, 0, sw, sh).data;
-
-    // 2. Also keep an ultra-crisp HD cropped preview canvas for "peek/toggle original"
-    var hdW = Math.min(720, Math.max(540, sw));
-    var hdH = Math.round(hdW / targetRatio);
-    var hdCanvas = Platform.createOffscreenCanvas(hdW, hdH);
-    var hctx = hdCanvas.getContext('2d');
-    hctx.drawImage(img, sx, sy, cw, ch, 0, 0, hdW, hdH);
-
-    // 3. Build Uint32 prefix sum tables (W+1) x (H+1)
+  function buildFromRGBArray(rgbBytes, sw, sh, channels, hdCanvas, isMicro) {
     var stride = sw + 1;
     var len = stride * (sh + 1);
     var sumR = new Uint32Array(len);
@@ -57,14 +46,14 @@
       var rowSumR = 0;
       var rowSumG = 0;
       var rowSumB = 0;
-      var imgRowOffset = (y - 1) * sw * 4;
+      var imgRowOffset = (y - 1) * sw * channels;
       var curRow = y * stride;
       var prevRow = (y - 1) * stride;
       for (var x = 1; x <= sw; x++) {
-        var p = imgRowOffset + (x - 1) * 4;
-        rowSumR += imgData[p];
-        rowSumG += imgData[p + 1];
-        rowSumB += imgData[p + 2];
+        var p = imgRowOffset + (x - 1) * channels;
+        rowSumR += rgbBytes[p];
+        rowSumG += rgbBytes[p + 1];
+        rowSumB += rgbBytes[p + 2];
 
         sumR[curRow + x] = sumR[prevRow + x] + rowSumR;
         sumG[curRow + x] = sumG[prevRow + x] + rowSumG;
@@ -105,12 +94,96 @@
     return {
       width: sw,
       height: sh,
-      hdCanvas: hdCanvas,
+      isMicro: !!isMicro,
+      hdCanvas: hdCanvas || null,
       getAverageRGB: getAverageRGB
     };
   }
 
+  /**
+   * 0ms synchronous instant IntegralImage from an embedded 16x16 base64 RGB micro-grid!
+   * Produces mathematically exact colors for 1x1, 2x2, 4x4, 8x8, 16x16 while HD image streams silently!
+   */
+  function createFromMicroGrid(base64Str, gridSize) {
+    var n = gridSize || 16;
+    var rgb = decodeBase64(base64Str);
+    return buildFromRGBArray(rgb, n, n, 3, null, true);
+  }
+
+  /**
+   * Precomputes a 2D Summed-Area Table (Integral Image) from a full HD image,
+   * center-cropped ("cover") to the target slab aspect ratio.
+   */
+  function createFromImage(img, sampleW, sampleH) {
+    var sw = sampleW || 384;
+    var sh = sampleH || 480;
+
+    var sampleCanvas = Platform.createOffscreenCanvas(sw, sh);
+    var sctx = sampleCanvas.getContext('2d');
+
+    var iw = img.naturalWidth || img.width || sw;
+    var ih = img.naturalHeight || img.height || sh;
+
+    var targetRatio = sw / sh;
+    var srcRatio = iw / ih;
+    var sx = 0, sy = 0, cw = iw, ch = ih;
+    if (srcRatio > targetRatio) {
+      cw = ih * targetRatio;
+      sx = (iw - cw) * 0.5;
+    } else {
+      ch = iw / targetRatio;
+      sy = (ih - ch) * 0.35;
+    }
+
+    sctx.drawImage(img, sx, sy, cw, ch, 0, 0, sw, sh);
+    var imgData = sctx.getImageData(0, 0, sw, sh).data;
+
+    var hdW = Math.min(600, Math.max(420, iw));
+    var hdH = Math.round(hdW / targetRatio);
+    var hdCanvas = Platform.createOffscreenCanvas(hdW, hdH);
+    var hctx = hdCanvas.getContext('2d');
+    hctx.drawImage(img, sx, sy, cw, ch, 0, 0, hdW, hdH);
+
+    return buildFromRGBArray(imgData, sw, sh, 4, hdCanvas, false);
+  }
+
+  /**
+   * Builds a 6x8 mystery mosaic thumbnail canvas synchronously from a micro IntegralImage (0ms!).
+   */
+  function buildMosaicThumbFromIntegral(integral, tw, th) {
+    var c = Platform.createOffscreenCanvas(tw, th);
+    var ctx = c.getContext('2d');
+    var cols = 6;
+    var rows = 8;
+    var cw = tw / cols;
+    var ch = th / rows;
+    for (var r = 0; r < rows; r++) {
+      for (var col = 0; col < cols; col++) {
+        var rgb = integral.getAverageRGB(col / cols, r / rows, (col + 1) / cols, (r + 1) / rows);
+        ctx.fillStyle = 'rgb(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ')';
+        ctx.fillRect(col * cw, r * ch, cw + 0.5, ch + 0.5);
+      }
+    }
+    ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+    ctx.lineWidth = 1;
+    for (var c2 = 1; c2 < cols; c2++) {
+      ctx.beginPath();
+      ctx.moveTo(c2 * cw, 0);
+      ctx.lineTo(c2 * cw, th);
+      ctx.stroke();
+    }
+    for (var r2 = 1; r2 < rows; r2++) {
+      ctx.beginPath();
+      ctx.moveTo(0, r2 * ch);
+      ctx.lineTo(tw, r2 * ch);
+      ctx.stroke();
+    }
+    return c;
+  }
+
   return {
-    createFromImage: createFromImage
+    createFromImage: createFromImage,
+    createFromMicroGrid: createFromMicroGrid,
+    buildMosaicThumbFromIntegral: buildMosaicThumbFromIntegral
   };
 });

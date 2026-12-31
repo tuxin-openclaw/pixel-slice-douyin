@@ -117,10 +117,23 @@
     var isRecording = false;
     var loadToken = 0; // Prevents stale async loads from overwriting newer level selections
 
-    // In-memory caches so switching levels or replaying is 0ms instant!
-    var integralCache = {}; // levelId -> IntegralImage
+    // In-memory caches:
+    // microCache[levelId] => 0ms synchronous 16x16 IntegralImage (exact colors for 1x1..16x16!)
+    // integralCache[levelId] => full HD 384x480 IntegralImage hot-swapped seamlessly once downloaded!
+    var microCache = {};
+    var integralCache = {};
     var thumbnails = {}; // levelId -> { crisp, mosaic }
     var preloadStarted = false;
+
+    // Synchronously prepare all 6 instant micro-integrals & 6x8 mystery thumbnails at t=0ms!
+    Levels.LEVELS.forEach(function (lvl) {
+      if (lvl.micro16) {
+        var micro = IntegralImage.createFromMicroGrid(lvl.micro16, 16);
+        microCache[lvl.id] = micro;
+        var mThumb = IntegralImage.buildMosaicThumbFromIntegral(micro, 120, 148);
+        thumbnails[lvl.id] = { crisp: mThumb, mosaic: mThumb };
+      }
+    });
 
     function saveProgress() {
       Platform.storageSet(STORAGE_KEY, save);
@@ -206,9 +219,7 @@
         }
         Platform.loadImage(lvl.src)
           .then(function (img) {
-            if (!thumbnails[lvl.id]) {
-              thumbnails[lvl.id] = buildThumbnailPair(img);
-            }
+            thumbnails[lvl.id] = buildThumbnailPair(img);
             if (!integralCache[lvl.id]) {
               integralCache[lvl.id] = IntegralImage.createFromImage(img, 384, 480);
             }
@@ -236,8 +247,10 @@
       renderer.clearEffects();
       renderer.invalidateCache();
       engine.reset(lvl.targetLevel);
+      // Cute welcome jelly DUANG bounce on level enter!
+      renderer.pokeJelly(0.75, 0.35, -0.2);
 
-      // Instant 0ms load if already preloaded in memory!
+      // 1. Instant 0ms load if full HD is already in memory!
       if (integralCache[lvl.id]) {
         currentIntegral = integralCache[lvl.id];
         renderer.invalidateCache();
@@ -245,23 +258,25 @@
         return;
       }
 
-      currentIntegral = null;
+      // 2. INSTANT 0ms SYNCHRONOUS START using embedded 16x16 micro-grid!
+      // Player can slice 1x1 -> 2x2 -> 4x4 -> 8x8 -> 16x16 IMMEDIATELY with ZERO waiting!
+      currentIntegral = microCache[lvl.id] || null;
+      renderer.invalidateCache();
+
+      // 3. Silently fetch full HD JPEG in background & seamlessly hot-swap with zero flicker!
       Platform.loadImage(lvl.src)
         .then(function (img) {
-          var integral = IntegralImage.createFromImage(img, 384, 480);
-          integralCache[lvl.id] = integral;
-          if (!thumbnails[lvl.id]) {
-            thumbnails[lvl.id] = buildThumbnailPair(img);
-          }
+          var hdIntegral = IntegralImage.createFromImage(img, 384, 480);
+          integralCache[lvl.id] = hdIntegral;
+          thumbnails[lvl.id] = buildThumbnailPair(img);
           if (myToken !== loadToken) return;
-          currentIntegral = integral;
+          currentIntegral = hdIntegral;
           renderer.invalidateCache();
-          // Start silent sequential preloading of remaining levels now that active level is ready!
+          // Now preload remaining levels sequentially in the background
           startSequentialPreload(idx + 1);
         })
         .catch(function () {
-          if (myToken !== loadToken) return;
-          ui.showToast('图片加载失败，点右上角↺重试');
+          // Keep playing smoothly on micro-grid even if offline
         });
     }
 
@@ -493,6 +508,12 @@
         }
 
         pointerMode = 'board';
+        // Cute tactile jelly DUANG poke as soon as finger touches the glossy slab!
+        if (currentIntegral && !engine.state.completed && isInsideSlabArea(x, y)) {
+          var relX = ((x - slabRect.x) / slabRect.w - 0.5) * 2;
+          var relY = ((y - slabRect.y) / slabRect.h - 0.5) * 2;
+          renderer.pokeJelly(0.55, relX, relY);
+        }
       },
 
       onMove: function (x, y) {
