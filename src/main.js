@@ -205,6 +205,7 @@
         .then(function (res) {
           var myToken = ++loadToken;
           return Platform.loadImage(res.src).then(function (img) {
+            if (res.revoke) res.revoke();
             if (myToken !== loadToken) return;
             isCustom = true;
             customName = res.name || '我的照片';
@@ -213,10 +214,16 @@
             engine.reset(7); // Ultra-sharp 128x128 for user photos!
             currentIntegral = IntegralImage.createFromImage(img);
             ui.showToast('照片已就绪，开始切出高清大图！');
+          }, function (err) {
+            if (res.revoke) res.revoke();
+            throw err;
           });
         })
-        .catch(function () {
-          // User cancelled picker — stay silent
+        .catch(function (err) {
+          if (err && (err.cancelled || /cancel/i.test(String(err.errMsg || err.message || '')))) {
+            return;
+          }
+          ui.showToast('图片加载失败，请换一张试试', 1800);
         });
     }
 
@@ -266,6 +273,7 @@
     // Pointer / Gesture Controller (Free Swipe + Tap + Hold-to-ASMR-Rapid-Slice)
     var pointerDown = false;
     var pointerMode = null; // 'board' | 'rapid_btn' | 'peek_btn' | 'ui'
+    var pendingClickHit = null;
     var downX = 0;
     var downY = 0;
     var downAt = 0;
@@ -381,11 +389,19 @@
       }
     }
 
+    function needsBrowserClick(hit) {
+      if (Platform.isDouyin || !hit) return false;
+      return hit.id === 'upload_photo' ||
+        hit.id === 'share_result' ||
+        (hit.id === 'next_level' && isCustom);
+    }
+
     Platform.bindInput(canvas, {
       onStart: function (x, y) {
         Audio.unlock();
         lastUserActionAt = Platform.now();
         pointerDown = true;
+        pendingClickHit = null;
         downX = x;
         downY = y;
         lastSliceDragX = x;
@@ -409,7 +425,11 @@
             return;
           }
           pointerMode = 'ui';
-          executeUIAction(hit);
+          if (needsBrowserClick(hit)) {
+            pendingClickHit = hit;
+          } else {
+            executeUIAction(hit);
+          }
           return;
         }
 
@@ -495,6 +515,16 @@
         }
         pointerDown = false;
         pointerMode = null;
+      },
+
+      onClick: function (x, y) {
+        if (!pendingClickHit) return;
+        var hit = pendingClickHit;
+        pendingClickHit = null;
+        var currentHit = ui.hitTest(x, y);
+        if (currentHit && currentHit.id === hit.id) {
+          executeUIAction(hit);
+        }
       }
     });
 

@@ -99,7 +99,7 @@
       img.onerror = function (err) {
         reject(err || new Error('Failed to load image: ' + src));
       };
-      var resolvedSrc = !isDouyin && !/^data:/i.test(src) && src.indexOf('?') === -1
+      var resolvedSrc = !isDouyin && !/^(data|blob):/i.test(src) && src.indexOf('?') === -1
         ? src + '?v=13'
         : src;
       img.src = resolvedSrc;
@@ -134,10 +134,15 @@
         fileInput = document.createElement('input');
         fileInput.type = 'file';
         fileInput.accept = 'image/*';
+        fileInput.tabIndex = -1;
+        fileInput.setAttribute('aria-hidden', 'true');
         fileInput.style.position = 'fixed';
-        fileInput.style.left = '-9999px';
-        fileInput.style.top = '-9999px';
+        fileInput.style.left = '0';
+        fileInput.style.top = '0';
+        fileInput.style.width = '1px';
+        fileInput.style.height = '1px';
         fileInput.style.opacity = '0';
+        fileInput.style.pointerEvents = 'none';
         document.body.appendChild(fileInput);
       }
       fileInput.value = '';
@@ -147,14 +152,28 @@
         handled = true;
         var file = fileInput.files && fileInput.files[0];
         if (!file) {
-          reject(new Error('Cancelled'));
+          var cancelErr = new Error('Cancelled');
+          cancelErr.cancelled = true;
+          reject(cancelErr);
+          return;
+        }
+        var name = (file.name || '自定义照片').replace(/\.[^.]+$/, '').slice(0, 12);
+        if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+          var objUrl = URL.createObjectURL(file);
+          resolve({
+            src: objUrl,
+            name: name,
+            revoke: function () {
+              try { URL.revokeObjectURL(objUrl); } catch (e) {}
+            }
+          });
           return;
         }
         var reader = new FileReader();
         reader.onload = function (ev) {
           resolve({
             src: ev.target.result,
-            name: (file.name || '自定义照片').replace(/\.[^.]+$/, '').slice(0, 12)
+            name: name
           });
         };
         reader.onerror = function (err) {
@@ -328,7 +347,7 @@
       canvas.addEventListener('pointerdown', function (e) {
         if (activePointerId !== null && activePointerId !== e.pointerId) return;
         activePointerId = e.pointerId;
-        if (canvas.setPointerCapture) {
+        if (e.pointerType !== 'touch' && canvas.setPointerCapture) {
           try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
         }
         var pt = toLocal(e.clientX, e.clientY);
@@ -364,6 +383,13 @@
         mouseDown = false;
         var pt = toLocal(e.clientX, e.clientY);
         if (handlers.onEnd) handlers.onEnd(pt.x, pt.y, 0);
+      });
+    }
+
+    if (handlers.onClick) {
+      canvas.addEventListener('click', function (e) {
+        var pt = toLocal(e.clientX, e.clientY);
+        handlers.onClick(pt.x, pt.y);
       });
     }
   }
