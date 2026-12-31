@@ -102,8 +102,10 @@
         var px = Math.max(dx, 0);
         var py = Math.max(dy, 0);
         var dist = r - Math.sqrt(px * px + py * py) - Math.min(0, Math.max(dx, dy));
-        if (dist <= 0 || dist >= 2 * r) continue;
-        var d = dist / r;
+        // Extend the rim through the corner texels. Only the final canvas
+        // path should define the silhouette, never the low-res light map.
+        if (dist >= 2 * r) continue;
+        var d = Math.max(0, dist / r);
         var edge = unit(1 - d);
         var bevel = edge * edge;
         var sun = unit(1.12 - u * .62 - v * .84);
@@ -120,7 +122,7 @@
         var i = (y * w + x) * 4;
         var intensity = 255 * (light + glow) / (light + glow + dark);
         pixels[i] = pixels[i + 1] = pixels[i + 2] = intensity;
-        pixels[i + 3] = 255 * unit(light + glow + dark) * unit(dist * scale) * unit(2 - d);
+        pixels[i + 3] = 255 * unit(light + glow + dark) * unit(2 - d);
       }
     }
     ctx.putImageData(img, 0, 0);
@@ -188,6 +190,7 @@
       ctx.globalCompositeOperation = 'destination-out';
       face(ctx, 1.2, 1.2, 37.6, 37.6, 8);
       ctx.fill();
+      ctx.clip();
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = .74;
       ctx.drawImage(lensFor(0), 1, 1, 38, 38);
@@ -227,11 +230,11 @@
       ctx.fillStyle = base;
       face(ctx, 0, 0, w, h, r);
       ctx.fill();
+      ctx.clip();
       ctx.globalAlpha = .59 + .41 * strength;
       ctx.drawImage(lens, 0, 0, w, h);
       if (size > 46) {
         if (!bubbles) bubbles = makeBubbles();
-        ctx.clip();
         var drift = Math.sin(now * .0016) * 1.75;
         ctx.drawImage(bubbles, col.a * bubbles.width, row.a * bubbles.height,
           (col.b - col.a) * bubbles.width, (row.b - row.a) * bubbles.height, 0, drift, w, h);
