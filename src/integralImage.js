@@ -140,9 +140,12 @@
 
     var hdW = Math.min(600, Math.max(420, iw));
     var hdH = Math.round(hdW / targetRatio);
-    var hdCanvas = Platform.createOffscreenCanvas(hdW, hdH);
-    var hctx = hdCanvas.getContext('2d');
-    hctx.drawImage(img, sx, sy, cw, ch, 0, 0, hdW, hdH);
+    // The bundled 3:4 photos are already at display size.
+    var hdCanvas = img;
+    if (iw !== hdW || ih !== hdH || sx || sy) {
+      hdCanvas = Platform.createOffscreenCanvas(hdW, hdH);
+      hdCanvas.getContext('2d').drawImage(img, sx, sy, cw, ch, 0, 0, hdW, hdH);
+    }
 
     return buildFromRGBArray(imgData, sw, sh, 4, hdCanvas, false);
   }

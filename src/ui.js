@@ -409,8 +409,8 @@
         ctx.save();
         rect(ctx, x, y, cw, ch, 15, current ? '#FFE5DA' : '#F1E4D2');
         ctx.clip();
-        if (thumb) {
-          var image = cleared ? thumb.crisp : thumb.mosaic;
+        var image = thumb && ((cleared && thumb.crisp) || thumb.mosaic);
+        if (image) {
           var zoom = Math.max(cw / image.width, ih / image.height);
           ctx.drawImage(image, (image.width - cw / zoom) / 2, (image.height - ih / zoom) / 2,
             cw / zoom, ih / zoom, x, y, cw, ih);

@@ -23,30 +23,19 @@
     complete: 'assets/audio/complete.wav'
   };
 
-  function init() {
-    if (initialized) return;
-    initialized = true;
-
-    if (Platform.isDouyin) {
-      // Create pooled InnerAudioContext instances for crisp overlapping ASMR chops
-      ['slice_1', 'slice_2', 'slice_3'].forEach(function (key) {
-        douyinPools[key] = [];
-        for (var i = 0; i < 3; i++) {
-          var ctx = tt.createInnerAudioContext();
-          ctx.src = SOUND_FILES[key];
-          ctx.volume = 0.72;
-          douyinPools[key].push(ctx);
-        }
-      });
-      ['stage_up', 'complete'].forEach(function (key) {
-        var ctx = tt.createInnerAudioContext();
-        ctx.src = SOUND_FILES[key];
-        ctx.volume = 0.8;
-        douyinPools[key] = [ctx];
-      });
-      return;
+  function nativeSound(key, index) {
+    var pool = douyinPools[key] || (douyinPools[key] = []);
+    if (!pool[index]) {
+      var ctx = tt.createInnerAudioContext();
+      ctx.src = SOUND_FILES[key];
+      ctx.volume = key.indexOf('slice_') === 0 ? 0.72 : 0.8;
+      pool[index] = ctx;
     }
+    return pool[index];
+  }
 
+  function warmWebAudio() {
+    if (muted || webCtx) return;
     var AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (AudioCtx) {
       try {
@@ -55,9 +44,21 @@
         webCtx = null;
       }
     }
+  }
 
-    // Defer WAV buffer preload slightly so Level 1 image gets 100% network priority on boot!
-    // (Real-time procedural WebAudio synth covers any early slices with 0ms latency.)
+  function init() {
+    if (initialized) return;
+    initialized = true;
+
+    if (Platform.isDouyin) {
+      // Warm one voice on first touch. Grow the pool as cuts overlap.
+      nativeSound('slice_1', 0);
+      return;
+    }
+
+    warmWebAudio();
+
+    // Use synthesized sounds while the samples load after the first gesture.
     if (webCtx && typeof fetch === 'function' && window.location.protocol !== 'file:') {
       setTimeout(function () {
         Object.keys(SOUND_FILES).forEach(function (key) {
@@ -76,6 +77,7 @@
   }
 
   function unlock() {
+    if (muted) return;
     if (!initialized) init();
     if (webCtx && webCtx.state === 'suspended') {
       webCtx.resume().catch(function () {});
@@ -174,10 +176,7 @@
     var key = densityRatio > 0.62 ? 'slice_3' : densityRatio > 0.28 ? 'slice_2' : 'slice_1';
 
     if (Platform.isDouyin) {
-      var pool = douyinPools[key];
-      if (!pool || !pool.length) return;
-      var ctx = pool[poolCursor % pool.length];
-      poolCursor++;
+      var ctx = nativeSound(key, poolCursor++ % 3);
       try {
         ctx.stop();
         if (typeof ctx.playbackRate === 'number') {
@@ -207,7 +206,7 @@
     if (muted) return;
     unlock();
     if (Platform.isDouyin) {
-      var ctx = douyinPools.stage_up && douyinPools.stage_up[0];
+      var ctx = nativeSound('stage_up', 0);
       if (ctx) {
         try { ctx.stop(); ctx.play(); } catch (e) {}
       }
@@ -233,7 +232,7 @@
     if (muted) return;
     unlock();
     if (Platform.isDouyin) {
-      var ctx = douyinPools.complete && douyinPools.complete[0];
+      var ctx = nativeSound('complete', 0);
       if (ctx) {
         try { ctx.stop(); ctx.play(); } catch (e) {}
       }
@@ -259,7 +258,7 @@
   }
 
   return {
-    init: init,
+    warmWebAudio: warmWebAudio,
     unlock: unlock,
     setMuted: setMuted,
     isMuted: isMuted,

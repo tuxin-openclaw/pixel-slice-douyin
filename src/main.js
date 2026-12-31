@@ -51,21 +51,14 @@
       muted: false
     };
 
-    Audio.init();
     Audio.setMuted(!!save.muted);
 
-    var sys = Platform.getSystemInfo();
-    var width = sys.width;
-    var height = sys.height;
-    var dpr = sys.dpr;
-    var safeTop = sys.safeTop;
-    var safeBottom = sys.safeBottom;
-
-    var slabRect = { x: 0, y: 0, w: 0, h: 0 };
+    var width, height, dpr, safeTop, safeBottom;
+    var slabRect;
     var dock;
 
     function resize() {
-      sys = Platform.getSystemInfo();
+      var sys = Platform.getSystemInfo();
       width = sys.width;
       height = sys.height;
       dpr = sys.dpr;
@@ -121,24 +114,50 @@
     var isRecording = false;
     var loadToken = 0; // Prevents stale async loads from overwriting newer level selections
 
-    // In-memory caches:
-    // microCache[levelId] => 0ms synchronous 16x16 IntegralImage (exact colors for 1x1..16x16!)
-    // integralCache[levelId] => photo and its 384x512 color samples
-    var microCache = {};
-    var integralCache = {};
-    var thumbnails = {}; // levelId -> { crisp, mosaic }
-    var thumbWidth = 120, thumbHeight = 160;
-    var preloadStarted = false;
+    // Only the current level needs full-resolution color samples.
+    var previews = {};
+    var thumbnails = {};
+    var pendingImages = {};
 
-    // Synchronously prepare all 6 instant micro-integrals & 6x8 mystery thumbnails at t=0ms!
-    Levels.LEVELS.forEach(function (lvl) {
-      if (lvl.micro16) {
-        var micro = IntegralImage.createFromMicroGrid(lvl.micro16, 16);
-        microCache[lvl.id] = micro;
-        var mThumb = IntegralImage.buildMosaicThumbFromIntegral(micro, thumbWidth, thumbHeight);
-        thumbnails[lvl.id] = { crisp: mThumb, mosaic: mThumb };
+    function preview(lvl) {
+      if (!previews[lvl.id] && lvl.micro16) {
+        previews[lvl.id] = IntegralImage.createFromMicroGrid(lvl.micro16, 16);
       }
-    });
+      return previews[lvl.id];
+    }
+
+    function requestPhoto(lvl) {
+      if (!pendingImages[lvl.id]) {
+        var request = Platform.loadImage(lvl.src);
+        pendingImages[lvl.id] = request;
+        function release() { delete pendingImages[lvl.id]; }
+        request.then(release, release);
+      }
+      return pendingImages[lvl.id];
+    }
+
+    function prepareThumbnails() {
+      Levels.LEVELS.forEach(function (lvl) {
+        var thumb = thumbnails[lvl.id];
+        if (!thumb) {
+          var small = preview(lvl);
+          thumb = thumbnails[lvl.id] = {
+            mosaic: small && IntegralImage.buildMosaicThumbFromIntegral(small, 120, 160)
+          };
+        }
+        if (!save.clearedIds[lvl.id] || thumb.crisp) return;
+        function draw(photo) {
+          var crisp = Platform.createOffscreenCanvas(120, 160);
+          crisp.getContext('2d').drawImage(photo, 0, 0, 120, 160);
+          thumb.crisp = crisp;
+        }
+        if (!isCustom && lvl === Levels.LEVELS[currentLevelIndex] && currentIntegral && currentIntegral.hdCanvas) {
+          draw(currentIntegral.hdCanvas);
+        } else {
+          requestPhoto(lvl).then(draw).catch(function () {});
+        }
+      });
+    }
 
     function saveProgress() {
       Platform.storageSet(STORAGE_KEY, save);
@@ -158,113 +177,27 @@
       return Levels.BOARD_THEMES[0];
     }
 
-    function buildThumbnailPair(photo) {
-      var tw = thumbWidth;
-      var th = thumbHeight;
-      var crisp = Platform.createOffscreenCanvas(tw, th);
-      crisp.getContext('2d').drawImage(photo, 0, 0, tw, th);
-
-      // 6x8 mystery pixel preview
-      var tiny = Platform.createOffscreenCanvas(6, 8);
-      var tctx = tiny.getContext('2d');
-      tctx.drawImage(crisp, 0, 0, 6, 8);
-
-      var mosaic = Platform.createOffscreenCanvas(tw, th);
-      var mctx = mosaic.getContext('2d');
-      mctx.imageSmoothingEnabled = false;
-      mctx.drawImage(tiny, 0, 0, tw, th);
-      // Subtle bead grid lines on mystery thumbnail
-      mctx.strokeStyle = 'rgba(0,0,0,0.22)';
-      mctx.lineWidth = 1;
-      for (var c = 1; c < 6; c++) {
-        mctx.beginPath();
-        mctx.moveTo((c / 6) * tw, 0);
-        mctx.lineTo((c / 6) * tw, th);
-        mctx.stroke();
-      }
-      for (var r = 1; r < 8; r++) {
-        mctx.beginPath();
-        mctx.moveTo(0, (r / 8) * th);
-        mctx.lineTo(tw, (r / 8) * th);
-        mctx.stroke();
-      }
-      return { crisp: crisp, mosaic: mosaic };
-    }
-
-    // Strictly sequential background preloader that ONLY starts AFTER Level 1 has finished loading!
-    // Guarantees 100% bandwidth for the active level and 0ms instant switch to Level 2..6!
-    function startSequentialPreload(startFromIdx) {
-      if (preloadStarted) return;
-      preloadStarted = true;
-      var queue = [];
-      for (var i = 0; i < Levels.LEVELS.length; i++) {
-        var idx = (startFromIdx + i) % Levels.LEVELS.length;
-        queue.push(Levels.LEVELS[idx]);
-      }
-
-      function next() {
-        if (queue.length === 0) return;
-        var lvl = queue.shift();
-        if (integralCache[lvl.id] && thumbnails[lvl.id]) {
-          next();
-          return;
-        }
-        Platform.loadImage(lvl.src)
-          .then(function (img) {
-            if (!integralCache[lvl.id]) {
-              integralCache[lvl.id] = IntegralImage.createFromImage(img);
-            }
-            thumbnails[lvl.id] = buildThumbnailPair(integralCache[lvl.id].hdCanvas);
-          })
-          .catch(function () {})
-          .then(function () {
-            // Yield briefly to keep animation frames buttery smooth
-            setTimeout(next, 80);
-          });
-      }
-
-      setTimeout(next, 120);
-    }
-
     function loadLevelByIndex(idx) {
-      idx = Math.max(0, Math.min(Levels.LEVELS.length - 1, idx));
-      currentLevelIndex = idx;
+      currentLevelIndex = Math.max(0, Math.min(Levels.LEVELS.length - 1, idx));
       isCustom = false;
-      var lvl = Levels.LEVELS[idx];
+      var lvl = Levels.LEVELS[currentLevelIndex];
       var myToken = ++loadToken;
       clearBoardEffects();
       engine.reset(lvl.targetLevel);
-      // Cute welcome jelly DUANG bounce on level enter!
       renderer.pokeJelly(0.75, 0.35, -0.2);
+      currentIntegral = preview(lvl);
 
-      // 1. Instant 0ms load if full HD is already in memory!
-      if (integralCache[lvl.id]) {
-        currentIntegral = integralCache[lvl.id];
-        renderer.invalidateCache();
-        startSequentialPreload(idx + 1);
-        return;
-      }
-
-      // 2. INSTANT 0ms SYNCHRONOUS START using embedded 16x16 micro-grid!
-      // Player can slice 1x1 -> 2x2 -> 4x4 -> 8x8 -> 16x16 IMMEDIATELY with ZERO waiting!
-      currentIntegral = microCache[lvl.id] || null;
-      renderer.invalidateCache();
-
-      // 3. Silently fetch full HD JPEG in background & seamlessly hot-swap with zero flicker!
-      Platform.loadImage(lvl.src)
-        .then(function (img) {
-          var hdIntegral = IntegralImage.createFromImage(img);
-          integralCache[lvl.id] = hdIntegral;
-          thumbnails[lvl.id] = buildThumbnailPair(hdIntegral.hdCanvas);
+      // Draw and accept input before requesting even the first JPEG.
+      requestAnimationFrame(function () {
+        if (myToken !== loadToken) return;
+        requestPhoto(lvl).then(function (img) {
           if (myToken !== loadToken) return;
-          currentIntegral = hdIntegral;
+          currentIntegral = IntegralImage.createFromImage(img);
           renderer.invalidateCache();
-          // Now preload remaining levels sequentially in the background
-          startSequentialPreload(idx + 1);
-        })
-        .catch(function () {
-          // Keep playing smoothly on micro-grid even if offline
+        }).catch(function () {
+          // The embedded grid stays playable when the photo is unavailable.
         });
+      });
     }
 
     function loadCustomPhoto() {
@@ -359,11 +292,11 @@
     }
 
     function executeUIAction(hit) {
-      Audio.unlock();
       var id = hit.id;
       if (id === 'close_modal') {
         activeModal = null;
       } else if (id === 'open_levels') {
+        prepareThumbnails();
         activeModal = 'levels';
       } else if (id === 'open_styles') {
         activeModal = 'styles';
@@ -387,6 +320,10 @@
           loadLevelByIndex(currentLevelIndex);
         }
       } else if (id === 'toggle_record') {
+        if (!recorderReady) {
+          Platform.initRecorder(onRecordingChange);
+          recorderReady = true;
+        }
         Platform.toggleRecording();
       } else if (id === 'next_level') {
         if (isCustom) {
@@ -394,6 +331,7 @@
         } else if (currentLevelIndex < Levels.LEVELS.length - 1) {
           loadLevelByIndex(currentLevelIndex + 1);
         } else {
+          prepareThumbnails();
           activeModal = 'levels';
         }
       } else if (id === 'share_result') {
@@ -584,17 +522,16 @@
       });
     }
 
-    // Initialize Douyin screen recorder if available
-    Platform.initRecorder(function (rec, videoPath) {
+    var recorderReady = false;
+    function onRecordingChange(rec, videoPath) {
       isRecording = rec;
       if (rec) {
         ui.showToast('开始录屏，切完即可发抖音！', 1600);
       } else if (videoPath) {
         ui.showToast('录屏已保存，点“炫耀一下”即可发布！', 2200);
       }
-    });
+    }
 
-    // Boot Level 1 immediately with 100% network priority (remaining levels preload silently after Level 1 renders!)
     loadLevelByIndex(0);
 
     // Main 60 FPS requestAnimationFrame Loop
@@ -726,7 +663,13 @@
       requestAnimationFrame(tick);
     }
 
-    requestAnimationFrame(tick);
+    // Populate the canvas and all hit regions before the first browser paint.
+    tick();
+    if (!Platform.isDouyin && typeof window.requestIdleCallback === 'function') {
+      requestAnimationFrame(function () {
+        window.requestIdleCallback(Audio.warmWebAudio);
+      });
+    }
   }
 
   return {

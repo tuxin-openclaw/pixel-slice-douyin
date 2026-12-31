@@ -83,9 +83,13 @@
 
   // One light map per aspect ratio. The distance to the rounded perimeter
   // controls transmission, the dark inner rim and the lower caustic.
-  function makeLens(w, h) {
-    var lens = Platform.createOffscreenCanvas(w, h);
-    var ctx = lens.getContext('2d');
+  function makeLens(width, height) {
+    // Only the broad, soft shading needs per-pixel math. Draw sharp reflections
+    // at full resolution after interpolating this smaller light map.
+    var scale = Math.min(4, Math.max(1, Math.min(width, height) / 64));
+    var w = Math.round(width / scale), h = Math.round(height / scale);
+    var lightMap = Platform.createOffscreenCanvas(w, h);
+    var ctx = lightMap.getContext('2d');
     var img = ctx.createImageData(w, h);
     var pixels = img.data;
     var r = Math.min(w, h) * .21;
@@ -98,7 +102,7 @@
         var px = Math.max(dx, 0);
         var py = Math.max(dy, 0);
         var dist = r - Math.sqrt(px * px + py * py) - Math.min(0, Math.max(dx, dy));
-        if (dist < 0) continue;
+        if (dist <= 0 || dist >= 2 * r) continue;
         var d = dist / r;
         var edge = unit(1 - d);
         var bevel = edge * edge;
@@ -116,11 +120,17 @@
         var i = (y * w + x) * 4;
         var intensity = 255 * (light + glow) / (light + glow + dark);
         pixels[i] = pixels[i + 1] = pixels[i + 2] = intensity;
-        pixels[i + 3] = 255 * unit(light + glow + dark) * unit(dist) * unit(2 - d);
+        pixels[i + 3] = 255 * unit(light + glow + dark) * unit(dist * scale) * unit(2 - d);
       }
     }
     ctx.putImageData(img, 0, 0);
-    reflections(ctx, w, h, r);
+    var lens = lightMap;
+    if (scale > 1) {
+      lens = Platform.createOffscreenCanvas(width, height);
+      ctx = lens.getContext('2d');
+      ctx.drawImage(lightMap, 0, 0, width, height);
+    }
+    reflections(ctx, width, height, Math.min(width, height) * .21);
     return lens;
   }
 

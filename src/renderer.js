@@ -272,16 +272,18 @@
       ctx.restore();
     }
 
-    function rebuildWoodBg(w, h, dpr, theme) {
+    function rebuildWoodBg(w, h, theme) {
       woodThemeId = theme.id;
       woodW = w;
       woodH = h;
-      var cw = Math.round(w * dpr);
-      var ch = Math.round(h * dpr);
+      // Soft wood grain needs fewer pixels than the knife, photo and controls.
+      var scale = Math.min(1, Math.sqrt(480000 / (w * h)));
+      var cw = Math.round(w * scale);
+      var ch = Math.round(h * scale);
       woodBgCanvas = Platform.createOffscreenCanvas(cw, ch);
       var ctx = woodBgCanvas.getContext('2d');
       ctx.save();
-      ctx.scale(dpr, dpr);
+      ctx.scale(cw / w, ch / h);
 
       var grad = ctx.createLinearGradient(0, 0, w, 0);
       grad.addColorStop(0, theme.baseDark);
@@ -842,7 +844,7 @@
 
       // 1. Background cutting board
       if (!woodBgCanvas || woodThemeId !== theme.id || woodW !== w || woodH !== h) {
-        rebuildWoodBg(w, h, dpr, theme);
+        rebuildWoodBg(w, h, theme);
       }
       ctx.drawImage(woodBgCanvas, 0, 0, w, h);
 
