@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>切豆解压 · 真 3D 对比版（Three.js）</title>
+  <link rel="preload" as="image" href="assets/levels/level_1.jpg?v=7" fetchpriority="high" />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #D7B57D;
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+    #canvas-wrap {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+    }
+    #canvas-wrap canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: crosshair;
+    }
+    .hud-col {
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(100vw, 480px);
+      padding: 0 14px;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .hud-top {
+      top: max(12px, env(safe-area-inset-top));
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .pill-btn {
+      pointer-events: auto;
+      border: 1px solid rgba(255,255,255,0.20);
+      background: rgba(24, 18, 12, 0.72);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      border-radius: 999px;
+      padding: 8px 14px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.18);
+      text-decoration: none;
+      transition: transform 0.12s ease, background 0.15s ease;
+    }
+    .pill-btn:active { transform: scale(0.95); }
+    .icon-btn {
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      justify-content: center;
+      font-size: 15px;
+    }
+    .prog-bar {
+      position: relative;
+      height: 25px;
+      border-radius: 999px;
+      background: rgba(24, 18, 12, 0.56);
+      backdrop-filter: blur(8px);
+      overflow: hidden;
+      padding: 3px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .prog-fill {
+      position: absolute;
+      left: 3px;
+      top: 3px;
+      bottom: 3px;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #FFB347, #FF7B54, #FF4D6D);
+      transition: width 0.12s ease-out;
+    }
+    .prog-text {
+      position: relative;
+      z-index: 2;
+      color: #fff;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 0 10px;
+      text-shadow: 0 1px 4px rgba(0,0,0,0.5);
+    }
+    .preset-row {
+      display: flex;
+      justify-content: center;
+      gap: 7px;
+      pointer-events: auto;
+    }
+    .preset-btn {
+      border: 1px solid rgba(255,255,255,0.18);
+      background: rgba(24, 18, 12, 0.58);
+      backdrop-filter: blur(8px);
+      color: rgba(255,255,255,0.88);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .preset-btn.active {
+      background: linear-gradient(135deg, #FF9A3C, #FF4D6D);
+      color: #fff;
+      border-color: rgba(255,255,255,0.45);
+      box-shadow: 0 4px 12px rgba(255, 85, 85, 0.35);
+    }
+    .hud-bottom {
+      bottom: max(14px, env(safe-area-inset-bottom));
+    }
+    .dock {
+      display: flex;
+      gap: 8px;
+      pointer-events: auto;
+    }
+    .dock-btn {
+      flex: 0 0 auto;
+      height: 56px;
+      padding: 0 13px;
+      border-radius: 18px;
+      border: 1px solid rgba(255,255,255,0.18);
+      background: rgba(24, 18, 12, 0.74);
+      backdrop-filter: blur(10px);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.20);
+    }
+    .dock-btn:active { transform: scale(0.96); }
+    .dock-btn.primary {
+      flex: 1 1 auto;
+      background: linear-gradient(135deg, #FF9A3C, #FF4D6D);
+      border-color: rgba(255,255,255,0.36);
+      font-size: 13.5px;
+    }
+    .dock-btn.primary.active {
+      background: linear-gradient(135deg, #FF3B5C, #FF8A3C);
+      box-shadow: 0 0 22px rgba(255, 90, 90, 0.55);
+      transform: scale(0.97);
+    }
+    .dock-btn.active {
+      background: rgba(255, 180, 71, 0.92);
+      color: #201408;
+    }
+    #done-banner {
+      position: fixed;
+      left: 50%;
+      top: 46%;
+      transform: translate(-50%, -50%) scale(0.7);
+      font-size: 46px;
+      font-weight: 900;
+      color: rgba(255, 255, 255, 0.92);
+      text-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+      pointer-events: none;
+      opacity: 0;
+      transition: all 0.35s cubic-bezier(0.22, 1.4, 0.36, 1);
+      z-index: 12;
+      white-space: nowrap;
+    }
+    #done-banner.show {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+
+  <div class="hud-col hud-top">
+    <div class="top-row">
+      <button id="lvl-pill" class="pill-btn" title="点击切换下一关">
+        <span id="lvl-title">第 1 关 · 晴天晒腹</span> ▾
+      </button>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <a href="index.html" class="pill-btn" style="padding:7px 11px;font-size:12px;">2D版</a>
+        <button id="btn-reset" class="pill-btn icon-btn" title="重切">↺</button>
+        <button id="btn-mute" class="pill-btn icon-btn" title="音效">🔊</button>
+      </div>
+    </div>
+
+    <div class="prog-bar">
+      <div id="prog-fill" class="prog-fill"></div>
+      <span id="clarity-pct" class="prog-text">清晰度 0%</span>
+      <span id="res-label" class="prog-text">1×1 / 128×128</span>
+    </div>
+
+    <div class="preset-row">
+      <button class="preset-btn active" data-preset="jelly">🍮 Q弹果冻</button>
+      <button class="preset-btn" data-preset="bead">🧊 脆皮拼豆</button>
+      <button class="preset-btn" data-preset="butter">🧈 丝滑奶油</button>
+    </div>
+  </div>
+
+  <div id="done-banner">完成啦！</div>
+
+  <div class="hud-col hud-bottom">
+    <div id="play-dock" class="dock">
+      <button id="btn-cycle-lvl" class="dock-btn"><span>🖼️</span><span>换关</span></button>
+      <button id="btn-upload" class="dock-btn"><span>📷</span><span>传图</span></button>
+      <button id="btn-angle" class="dock-btn"><span>📐 18°俯视</span></button>
+      <button id="btn-rapid" class="dock-btn primary"><span>⚡ 按住极速连剁</span></button>
+    </div>
+    <div id="done-dock" class="dock" style="display:none;">
+      <button id="btn-peek" class="dock-btn" style="flex:0 0 36%;">看高清原图</button>
+      <button id="btn-next-lvl" class="dock-btn primary">下一关 ▶</button>
+    </div>
+  </div>
+
+  <script src="vendor/three.min.js"></script>
+  <script src="src/platform.js?v=7"></script>
+  <script src="src/audio.js?v=7"></script>
+  <script src="src/levels.js?v=7"></script>
+  <script src="src/integralImage.js?v=7"></script>
+  <script src="src/slicerEngine.js?v=7"></script>
+  <script src="src/demo3d.js?v=1"></script>
+</body>
+</html>
