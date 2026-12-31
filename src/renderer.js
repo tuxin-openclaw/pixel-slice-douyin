@@ -44,25 +44,36 @@
     neon: ['#342647', '#8056DE', '#94FCFF', '#4A3868', '#130F24']
   };
 
-  function drawChefKnifeVisual(ctx, length, height, skin, glint, lift, mini) {
+  function drawChefKnifeVisual(ctx, length, height, skin, glint, lift, mini, gripLength) {
     var colors = knifeFinishes[skin.id] || knifeFinishes.steel;
     var h = 200 * height / length;
-    var grip = -h * .77;
+    var grip = -h * .71;
+    var scale = length / 200;
+    var nose = Math.min(11, 7 / scale);
+    // The grip stays hand-sized even on a tall board.
+    var gripX = mini ? 1 : gripLength / (114 * scale);
+    var gripY = mini ? 1 : clamp(gripLength * .29, 16, 26) / (26 * scale);
     var band = mini ? 1.8 : 1;
     ctx.save();
-    ctx.scale(length / 200, length / 200);
+    ctx.scale(scale, scale);
     ctx.lineJoin = 'round';
 
     function bladePath() {
       ctx.beginPath();
-      ctx.moveTo(-100, -h * .14);
+      ctx.moveTo(-100 - nose, -h * .14);
       ctx.bezierCurveTo(-91, -h * .76, -76, -h, -50, -h);
-      ctx.lineTo(100, -h);
-      ctx.lineTo(100, -h * .48);
-      ctx.quadraticCurveTo(94, -h * .39, 94, 0);
-      ctx.lineTo(-56, 0);
-      ctx.quadraticCurveTo(-88, 0, -100, -h * .14);
+      ctx.lineTo(103, -h);
+      ctx.lineTo(103, -h * .48);
+      ctx.quadraticCurveTo(100, -h * .39, 100, 0);
+      ctx.lineTo(-100, 0);
+      ctx.quadraticCurveTo(-100 - nose * .65, 0, -100 - nose, -h * .14);
       ctx.closePath();
+    }
+
+    function gripTransform() {
+      ctx.translate(101, grip);
+      ctx.scale(gripX, gripY);
+      ctx.translate(-96, -grip);
     }
 
     function handlePath() {
@@ -88,6 +99,7 @@
       ctx.shadowBlur = 4 + lift * 10;
       bladePath();
       ctx.fill();
+      gripTransform();
       handlePath();
       ctx.fill();
       ctx.restore();
@@ -105,33 +117,37 @@
     gleam.addColorStop(peak + .27, colors[1]);
     gleam.addColorStop(1, colors[0]);
     ctx.fillStyle = gleam;
-    ctx.fillRect(-101, -h, 202, h);
+    ctx.fillRect(-112, -h, 216, h);
     if (!mini) {
       ctx.fillStyle = 'rgba(255,255,255,.15)';
-      for (var y = -h + 3; y < -3; y += 1.6) ctx.fillRect(-100, y, 200, .48);
+      for (var y = -h + 3; y < -3; y += 1.6) ctx.fillRect(-112, y, 216, .48);
       // Recesses foreshorten with the face of the blade.
       ctx.fillStyle = crossSection(-h * .63, h * .37, [
         'rgba(12,21,36,.58)', 'rgba(54,63,77,.15)', 'rgba(255,255,255,.86)'
       ]);
       ctx.beginPath();
-      for (var j = -66; j <= 70; j += 15) {
-        ctx.moveTo(j + 3.7, -h * .445);
-        ctx.ellipse(j, -h * .445, 3.7, h * .185, 0, 0, Math.PI * 2);
+      var count = clamp(Math.round(length / 23), 9, 24);
+      var groove = Math.min(3.7, 4.2 / scale);
+      for (var i = 0; i < count; i++) {
+        var j = -80 + i * 166 / (count - 1);
+        ctx.moveTo(j + groove, -h * .445);
+        ctx.ellipse(j, -h * .445, groove, h * .185, 0, 0, Math.PI * 2);
       }
       ctx.fill();
     }
     ctx.fillStyle = crossSection(-h, 3, [colors[2], colors[1], colors[0]]);
-    ctx.fillRect(-98, -h, 200, 3);
+    ctx.fillRect(-100, -h, 204, 3);
     ctx.fillStyle = crossSection(-h * .21, h * .21, [colors[0], colors[1], colors[2]]);
-    ctx.fillRect(-100, -h * .21, 196, h * .21);
+    ctx.fillRect(-112, -h * .21, 216, h * .21);
     ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(-89, -band, 183, band);
+    ctx.fillRect(-100, -band, 200, band);
     ctx.restore();
     bladePath();
     ctx.lineWidth = .8 * band;
     ctx.strokeStyle = 'rgba(15,23,31,.52)';
     ctx.stroke();
 
+    gripTransform();
     ctx.fillStyle = crossSection(grip - 13, 26, ['#100E10', colors[3], '#725D50', colors[3], colors[4], '#080809']);
     handlePath();
     ctx.fill();
@@ -688,46 +704,34 @@
       ctx.restore();
     }
 
-    function drawKnifeBlade(ctx, cut, rect, skin, now) {
-      var elapsed = now - cut.time;
-      var t = elapsed / cut.bladeDuration;
-      if (t < 0 || t >= 1) return;
-      var vertical = cut.axis === 'v';
+    // The straight part of the blade extends 6 px beyond each end of the
+    // cut. Limit the draw to 4 px each way so both ends remain covered.
+    function drawLongKnife(ctx, rect, skin, dockY, vertical, pos, slide, lift, glint) {
       var span = vertical ? rect.h : rect.w;
-      var length = span * .47;
-      var lift = 1 - smooth(t / .23) + smooth((t - .57) / .43);
-      var sweep = smooth((t - .04) / .61);
-      var pressure = cut.pressMs && elapsed < cut.pressMs ? smooth(elapsed / cut.pressMs) : 0;
-      var fast = !cut.pressMs;
-      // One local basis for all four swipes. The point leads the stroke.
-      // During auto passes the handle stays on the same side between strokes.
-      var dir = cut.dir;
-      // The grip extends 1.05 blade lengths behind the pivot. Start just
-      // inside the board so that neither end can cross the HUD or dock.
-      var travel = fast ? lerp(.5, .64, sweep) : lerp(.493, .77, sweep);
-      if (dir < 0) travel = 1 - travel;
+      var length = span + 12;
+      var height = clamp(span * .105, 27, 53) * (.82 + lift * .38);
+      var gripLength = vertical ? clamp(dockY - rect.y - rect.h - 20, 28, 108) : 96;
       ctx.save();
-      ctx.translate(rect.x + (vertical ? cut.pos : travel) * rect.w,
-        rect.y + (vertical ? travel : cut.pos) * rect.h + pressure * 3);
+      ctx.translate(rect.x + rect.w * (vertical ? pos : .5),
+        rect.y + rect.h * (vertical ? .5 : pos));
       if (vertical) ctx.rotate(Math.PI / 2);
-      var flip = vertical ? cut.pos > .84 : cut.pos < .16;
-      ctx.scale(-dir, flip ? -1 : 1);
-      ctx.globalAlpha *= 1 - smooth((t - .66) / .34);
-      drawChefKnifeVisual(ctx, length, length * (.143 + .078 * lift), skin, sweep, lift, false);
+      ctx.translate(slide, 0);
+      if (vertical ? pos > .84 : pos < .16) ctx.scale(1, -1);
+      drawChefKnifeVisual(ctx, length, height, skin, glint, lift, false, gripLength);
       ctx.restore();
     }
 
-    function restingBladeLength(rect) {
-      return Math.min(175, rect.h * .35);
-    }
-
-    function drawRestingKnife(ctx, rect, skin, now) {
-      var length = restingBladeLength(rect);
+    function drawKnifeBlade(ctx, cut, rect, skin, now, dockY) {
+      var elapsed = now - cut.time;
+      var t = elapsed / cut.bladeDuration;
+      if (t < 0 || t >= 1) return;
+      var lift = 1 - smooth(t / .23) + smooth((t - .57) / .43);
+      var sweep = smooth((t - .04) / .61);
+      var pressure = cut.pressMs && elapsed < cut.pressMs ? smooth(elapsed / cut.pressMs) : 0;
       ctx.save();
-      // Hold the point on the first guide, grip down toward the player.
-      ctx.translate(rect.x + rect.w * .5, rect.y + rect.h - length * .97);
-      ctx.rotate(Math.PI / 2);
-      drawChefKnifeVisual(ctx, length, length * .18, skin, .5 + .32 * Math.sin(now * .0015), .55, false);
+      ctx.translate(0, pressure * 3);
+      ctx.globalAlpha *= 1 - smooth((t - .66) / .34);
+      drawLongKnife(ctx, rect, skin, dockY, cut.axis === 'v', cut.pos, cut.dir * (sweep * 8 - 4), lift, sweep);
       ctx.restore();
     }
 
@@ -844,6 +848,7 @@
 
       if (!integral) return;
       var st = engine.state;
+      var dockY = params.dockY || h - 86;
       var totalTiles = st.cols.length * st.rows.length;
       ctx.save();
       ctx.save();
@@ -869,7 +874,7 @@
       if (touch && !st.completed) drawTouch(ctx, slabRect, now);
       if (st.completed) drawReveal(ctx, slabRect, integral.hdCanvas, hdRevealAlpha, params.autoReveal);
       var activeBladeCut = st.activeCuts[st.activeCuts.length - 1];
-      if (activeBladeCut) drawKnifeBlade(ctx, activeBladeCut, slabRect, skin, now);
+      if (activeBladeCut) drawKnifeBlade(ctx, activeBladeCut, slabRect, skin, now, dockY);
       ctx.restore();
 
       // Subtle dotted cut guide & animated onboarding gesture
@@ -880,8 +885,10 @@
         }
       }
 
-      // Show the chosen knife while the first stroke is being demonstrated.
-      if (st.totalCutsDone === 0 && !isHoldingRapid) drawRestingKnife(ctx, slabRect, skin, now);
+      // Park the long knife parallel to the first guide without covering it.
+      if (st.totalCutsDone === 0 && !isHoldingRapid) {
+        drawLongKnife(ctx, slabRect, skin, dockY, true, .83, 0, .65, .5 + .32 * Math.sin(now * .0015));
+      }
 
       // 5. Finger swipe metallic trail
       if (swipeTrail && swipeTrail.length > 1) {
@@ -994,7 +1001,7 @@
         var eased = cycle < 0.72 ? cycle / 0.72 : 1;
         var alpha = cycle < 0.12 ? cycle / 0.12 : cycle > 0.75 ? (1 - cycle) / 0.25 : 1;
         var px = lerp(gx0 + 24, gx1 - 24, eased);
-        var py = lerp(gy0 + 24, gy1 - restingBladeLength(slabRect) * 1.47 - 28, eased);
+        var py = lerp(gy0 + 24, gy1 - 24, eased);
         if (guide.axis === 'h') py = gy0;
         if (guide.axis === 'v') px = gx0;
 

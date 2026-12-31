@@ -331,8 +331,11 @@
           icon(ctx, 'check', w * .5 - 40, hintY, 20, inkOnBoard);
           label(ctx, '切割完成', w * .5 + 12, hintY + 1, 16, inkOnBoard, 700);
         } else if (p.showGuide) {
-          icon(ctx, 'swipe', w * .5 - 87, hintY, 19, inkOnBoard);
-          label(ctx, '横划或竖划切开，长按连切', w * .5 + 12, hintY + 1, 13, inkOnBoard);
+          // Leave room for the parked knife's grip on shorter screens.
+          var hintX = w * .5;
+          if (st.totalCutsDone === 0) hintX -= Math.max(0, 99 - p.slabRect.w * .33);
+          icon(ctx, 'swipe', hintX - 87, hintY, 19, inkOnBoard);
+          label(ctx, '横划或竖划切开，长按连切', hintX + 12, hintY + 1, 13, inkOnBoard);
         }
       }
 

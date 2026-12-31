@@ -694,6 +694,7 @@
         theme: getTheme(),
         skin: getSkin(),
         slabRect: slabRect,
+        dockY: dock.y,
         engine: engine,
         integral: currentIntegral,
         swipeTrail: swipeTrail,
