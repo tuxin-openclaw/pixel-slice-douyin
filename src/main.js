@@ -78,14 +78,14 @@
         canvas.style.height = height + 'px';
       }
 
-      // Compute generous centered 3:4 / 4:5 portrait slab matching reference screenshots
+      // Compute generous centered 3:4 / 4:5 portrait slab that adapts smoothly to any viewport (mobile or desktop!)
       var topReserve = safeTop + 96;
       var botReserve = safeBottom + 94;
       var availH = Math.max(200, height - topReserve - botReserve);
-      var availW = width - 40;
-      var slabAspect = 0.78; // Sleek vertical portrait proportion matching reference screenshots
+      var maxSlabW = Math.min(width - 36, 520);
+      var slabAspect = 0.78;
 
-      var sw = availW;
+      var sw = maxSlabW;
       var sh = sw / slabAspect;
       if (sh > availH) {
         sh = availH;

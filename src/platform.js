@@ -74,18 +74,15 @@
         safeBottom: safeBottom
       };
     } else {
-      var canvas = getMainCanvas();
-      var parent = canvas.parentElement || document.body;
-      var rect = parent.getBoundingClientRect();
-      var w = Math.max(320, Math.round(rect.width || window.innerWidth));
-      var h = Math.max(540, Math.round(rect.height || window.innerHeight));
+      var w = Math.max(320, Math.round(window.innerWidth));
+      var h = Math.max(480, Math.round(window.innerHeight));
       var dpr = Math.min(window.devicePixelRatio || 1, 2.5);
       return {
         width: w,
         height: h,
         dpr: dpr,
-        safeTop: 18,
-        safeBottom: 16
+        safeTop: 14,
+        safeBottom: 14
       };
     }
   }
@@ -102,7 +99,10 @@
       img.onerror = function (err) {
         reject(err || new Error('Failed to load image: ' + src));
       };
-      img.src = src;
+      var resolvedSrc = !isDouyin && !/^data:/i.test(src) && src.indexOf('?') === -1
+        ? src + '?v=3'
+        : src;
+      img.src = resolvedSrc;
     });
   }
 

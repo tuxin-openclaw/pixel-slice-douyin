@@ -9,60 +9,61 @@
   'use strict';
 
   // Target resolutions: maxLevel=7 => 128x128 (16,384 ultra-sharp micro-beads!)
+  // Curated Xiaohongshu aesthetic progression: lean youthful V-taper, candid smartphone atmosphere!
   var LEVELS = [
     {
       id: 1,
-      title: '晨光力量',
-      tag: '热身关',
-      subtitle: '暖金晨光 · 臂膀线条',
+      title: '晴天晒腹',
+      tag: '薄肌日常',
+      subtitle: '日光窗边 · 华夫格白T',
       src: 'assets/levels/level_1.jpg',
-      targetLevel: 7, // 128x128 crisp HD micro-beads!
+      targetLevel: 7,
       accent: '#E8A855'
     },
     {
       id: 2,
-      title: '腹肌初现',
-      tag: '爆款同款',
-      subtitle: '冷调柔光 · 经典切豆',
+      title: '镜前微光',
+      tag: '宽肩窄腰',
+      subtitle: '冷调镜拍 · 极致倒三角',
       src: 'assets/levels/level_2.jpg',
       targetLevel: 7,
       accent: '#7EA5B8'
     },
     {
       id: 3,
-      title: '铁馆微光',
-      tag: '高能进阶',
-      subtitle: '暗调健身房 · 雕塑轮廓',
+      title: '天台逆光',
+      tag: '少年氛围',
+      subtitle: '晴空剪影 · 绝美侧颜',
       src: 'assets/levels/level_3.jpg',
       targetLevel: 7,
-      accent: '#D98A4E'
+      accent: '#6E9BC5'
     },
     {
       id: 4,
-      title: '落日泳池',
-      tag: '氛围拉满',
-      subtitle: '盛夏水光 · 暖金与碧蓝',
+      title: '深夜铁馆',
+      tag: '氛围天花板',
+      subtitle: '掀衣侧颜 · 少年薄肌',
       src: 'assets/levels/level_4.jpg',
       targetLevel: 7,
-      accent: '#38B6C9'
+      accent: '#9E7BFF'
     },
     {
       id: 5,
-      title: '暗影雕塑',
-      tag: '极致光影',
-      subtitle: '黑金轮廓 · 倒三角背影',
+      title: '慵懒小憩',
+      tag: '神秘氛围',
+      subtitle: '暗调卧推 · 黑T遮脸',
       src: 'assets/levels/level_5.jpg',
       targetLevel: 7,
       accent: '#C99B53'
     },
     {
       id: 6,
-      title: '霓虹巅峰',
-      tag: '终极隐藏',
-      subtitle: '青橙双色光 · 巅峰颜值',
+      title: '宽肩大厨',
+      tag: '终极反差',
+      subtitle: '男妈妈做饭 · 宽肩围裙',
       src: 'assets/levels/level_6.jpg',
       targetLevel: 7,
-      accent: '#FF6B4A'
+      accent: '#FF6B7A'
     }
   ];
 
