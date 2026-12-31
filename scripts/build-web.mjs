@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
+execFileSync(process.execPath, ['scripts/update-level-colors.mjs', ...(process.argv.includes('--check') ? ['--check'] : [])], { stdio: 'inherit' });
 const modules = ['platform', 'audio', 'levels', 'integralImage', 'slicerEngine', 'jelly', 'renderer', 'ui', 'main'];
 const source = modules.map(name => readFileSync('src/' + name + '.js', 'utf8')).join('\n');
 const code = execFileSync('npx', [

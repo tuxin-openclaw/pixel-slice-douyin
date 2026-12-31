@@ -36,11 +36,12 @@ python3 -m http.server 8080
 ```
 浏览器访问 `http://localhost:8080` 即可体验（电脑端支持鼠标拖拽手划、长按左键或按住 `Space` 极速连切，按 `R` 重置）。
 
-网页版的脚本已压缩并内嵌在 `index.html` 中。改动 `src/` 后用 `node scripts/build-web.mjs` 同步网页，提交前用 `node scripts/build-web.mjs --check` 检查一致性。首次构建需要 npm 获取 esbuild。抖音端直接读取 `src/`。
+网页版的脚本已压缩并内嵌在 `index.html` 中。首次构建先运行 `npm install`，之后用 `node scripts/build-web.mjs` 同步网页，提交前用 `node scripts/build-web.mjs --check` 检查一致性。构建会自动从关卡图片生成首屏颜色数据。抖音端直接读取 `src/`。
 
 ---
 
 ## 自定义替换关卡图片 & 接入广告位
 
-- **替换或新增关卡图**。将 3∶4 竖图放入 `assets/levels/`，在 `src/levels.js` 的 `LEVELS` 中配置标题、路径和目标精度（`targetLevel: 7` 为 `128×128`）。同步更新 `micro16`，按行存储 16 × 16 个区域的 RGB 均色并用 Base64 编码，确保加载时显示新图的颜色。
+- **替换关卡图**。覆盖 `assets/levels/` 中的 JPEG，再运行 `node scripts/build-web.mjs`，即可自动更新首屏颜色和网页。高清图加载后会直接从图片取色。
+- **新增关卡**。在 `src/levels.js` 的 `LEVELS` 中配置标题、路径、目标精度和一个空的 `micro16: ''`，然后运行构建。颜色数据会自动生成。
 - **接入抖音激励视频广告**：在抖音开发者后台创建激励视频广告位后，将 `adUnitId` 填入 `src/levels.js`（皮肤）与 `src/main.js` 的 `Platform.showRewardedAd(adUnitId, ...)` 调用中即可。
